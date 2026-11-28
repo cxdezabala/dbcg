@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intelligence Engine Platforms</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --navy:#0B1F33; --navy2:#12304A; --ink:#17212B; --ink2:#3D4A57; --mute:#6B7885;
+  --line:#D9E0E6; --paper:#FFFFFF; --tint:#F2F6F8; --tint2:#E6EFF2;
+  --teal:#0E8577; --teal2:#12A592; --mint:#7FD8C6; --sky:#8DB9D6; --red:#EC3013;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+@page{size:A4;margin:0}
+html{background:#C9D1D8}
+body{font-family:'Archivo',Inter,system-ui,sans-serif;color:var(--ink);font-size:8.9pt;line-height:1.48;-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#C9D1D8}
+.page{width:210mm;height:297mm;margin:0 auto 10mm;background:var(--paper);position:relative;overflow:hidden;page-break-after:always;break-after:page;padding:17mm 16mm 15mm}
+@media print{html,body{background:#fff}.page{margin:0}}
+.serif{font-family:'Newsreader',Georgia,serif}
+.run{position:absolute;top:8mm;left:16mm;right:16mm;display:flex;justify-content:space-between;font-size:6.6pt;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);border-bottom:.5pt solid var(--line);padding-bottom:2mm}
+.run b{color:var(--teal);font-weight:700}
+.foot{position:absolute;bottom:7mm;left:16mm;right:16mm;display:flex;justify-content:space-between;font-size:6.4pt;color:var(--mute);letter-spacing:.04em}
+.foot .pn{font-weight:700;color:var(--ink)}
+h2{font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:20pt;line-height:1.08;letter-spacing:-.01em;color:var(--navy);margin:0 0 2.5mm}
+h3{font-size:9.6pt;font-weight:700;color:var(--navy);margin:0 0 1.2mm;letter-spacing:-.005em}
+.kick{font-size:6.8pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--teal);margin-bottom:1.6mm;display:flex;align-items:center;gap:2mm}
+.kick:before{content:"";width:6mm;height:1.4pt;background:var(--teal)}
+p{margin:0 0 2.2mm;hyphens:auto;-webkit-hyphens:auto}
+p.lede{font-family:'Newsreader',Georgia,serif;font-size:11.2pt;line-height:1.42;color:var(--ink2)}
+.cols2{column-count:2;column-gap:7mm}
+.cols2 p{break-inside:auto}
+strong{font-weight:700;color:var(--navy)}
+em{font-style:italic}
+.en{font-style:normal;font-weight:600;color:var(--teal)}
+.fig{border-top:1.2pt solid var(--navy);padding-top:2mm;margin:3mm 0}
+.fig .cap{display:flex;gap:2.5mm;align-items:baseline;font-size:7pt;color:var(--ink2);margin-bottom:2mm}
+.fig .cap b{font-size:6.6pt;letter-spacing:.12em;text-transform:uppercase;color:var(--teal);white-space:nowrap}
+.fig .note{font-size:6.3pt;color:var(--mute);margin-top:1.5mm;font-style:italic}
+.pull{font-family:'Newsreader',Georgia,serif;font-size:14pt;line-height:1.2;color:var(--navy);border-left:2.4pt solid var(--teal);padding:1mm 0 1mm 4mm;margin:3mm 0}
+table{width:100%;border-collapse:collapse;font-size:7.5pt;line-height:1.35}
+th{text-align:left;font-size:6.5pt;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);font-weight:700;padding:1.4mm 2mm;border-bottom:1pt solid var(--navy)}
+td{padding:1.5mm 2mm;border-bottom:.5pt solid var(--line);vertical-align:top}
+td:first-child{font-weight:600;color:var(--navy)}
+tr.hl td{background:var(--tint2)}
+.box{background:var(--tint);padding:4mm 4.5mm;border-radius:1.5mm}
+.dark{background:var(--navy);color:#DCE8F0;padding:4.5mm 5mm;border-radius:1.5mm}
+.dark strong,.dark h3{color:#fff}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6mm}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm}
+.small{font-size:7.4pt;line-height:1.42}
+.tiny{font-size:6.5pt;line-height:1.4;color:var(--mute)}
+ol.num{list-style:none;counter-reset:n}
+ol.num li{counter-increment:n;position:relative;break-inside:avoid;padding-left:7mm;margin-bottom:1.8mm}
+ol.num li:before{content:counter(n,decimal-leading-zero);position:absolute;left:0;top:0;font-weight:800;color:var(--teal);font-size:7.6pt}
+svg text{font-family:'Archivo',Inter,sans-serif}
+
+/* ---------- COVER ---------- */
+.cover{padding:0}
+.hero{position:relative;height:166mm;background:radial-gradient(120% 90% at 78% 40%,#164A63 0%,#0F2D45 38%,#081A2B 100%);color:#fff;overflow:hidden}
+.hero svg.net{position:absolute;inset:0;width:100%;height:100%}
+.hero .top{position:absolute;top:11mm;left:16mm;right:16mm;display:flex;justify-content:space-between;font-size:6.8pt;letter-spacing:.2em;text-transform:uppercase;color:#9CC9D9}
+.hero .top b{color:var(--mint)}
+.hero .ttl{position:absolute;left:16mm;right:16mm;bottom:13mm}
+.hero .badge{display:inline-flex;align-items:center;gap:2mm;font-size:6.8pt;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--navy);background:var(--mint);padding:1.3mm 2.6mm;border-radius:.8mm;margin-bottom:4mm}
+.hero h1{font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:38pt;line-height:.98;letter-spacing:-.02em;margin-bottom:3mm}
+.hero h1 span{color:var(--mint);font-style:italic}
+.hero .sub{font-family:'Newsreader',Georgia,serif;font-size:15pt;line-height:1.2;color:#D6E6EE;max-width:150mm}
+.hero .meta{display:flex;gap:6mm;margin-top:5mm;font-size:7.4pt;color:#A9C6D6;align-items:center}
+.hero .meta b{color:#fff;font-weight:600;font-size:8.4pt}
+.cbody{padding:9mm 16mm 0;display:grid;grid-template-columns:1fr 62mm;gap:8mm}
+.drop:first-letter{font-family:'Newsreader',Georgia,serif;float:left;font-size:34pt;line-height:.82;padding:1.2mm 2mm 0 0;color:var(--teal)}
+.key{border-top:2pt solid var(--teal);padding-top:2.5mm}
+.key h3{font-size:7pt;letter-spacing:.16em;text-transform:uppercase;color:var(--teal);margin-bottom:2.5mm}
+.key ol li{font-size:7.5pt;line-height:1.38;margin-bottom:2.3mm}
+</style>
+</head>
+<body>
+
+<!-- ======================= PAGE 1 · COVER ======================= -->
+<section class="page cover">
+  <div class="hero">
+    <svg class="net" id="coverNet" viewBox="0 0 794 627" preserveAspectRatio="xMidYMid slice"></svg>
+    <div class="top"><span><b>Executive Insight</b> · Nº 01</span><span>Noviembre 2026</span></div>
+    <div class="ttl">
+      <div class="badge">IEP · Intelligence Engine Platforms</div>
+      <h1>Del desempeño individual<br>a la <span>inteligencia colectiva<br>aumentada</span></h1>
+      <div class="sub">Tus profesionales son cada vez más inteligentes con la IA. ¿Lo es tu organización?</div>
+      <div class="meta"><b>Constantino De Zabala Zamora</b><span>Un marco para consolidar la adopción de IA en organizaciones B2B</span></div>
+    </div>
+  </div>
+  <div class="cbody">
+    <div>
+      <p class="lede drop">Hay una escena que se repite en muchos comités de dirección. Alguien presenta el avance del plan de IA: licencias desplegadas, usuarios activos, horas ahorradas, un par de agentes en producción. Las curvas suben y todo el mundo asiente.</p>
+      <p>Y, sin embargo, la organización sigue decidiendo como hace dos años: tarde, en silos y dependiendo de las tres o cuatro personas que «saben cómo funciona esto». Cuando una de ellas se va, buena parte de lo aprendido se va con ella.</p>
+      <p>No es un problema de tecnología. Es un problema de diseño. Hemos puesto la IA al servicio de cada persona por separado, y lo que cada persona descubre con ella se queda, casi siempre, en su pantalla. Tenemos <strong>cientos de inteligencias trabajando en paralelo, pero no una inteligencia colectiva</strong>.</p>
+      <p>Este artículo propone otro punto de partida. Lo llamo <span class="en">Intelligence Engine Platform (IEP)</span>: una arquitectura organizacional pensada para que cada interacción, cada decisión y cada aprendizaje individual enriquezca a toda la organización, y para que esa inteligencia acumulada vuelva a cada profesional en forma de mejores decisiones y más capacidad.</p>
+    </div>
+    <aside class="key">
+      <h3>En dos minutos</h3>
+      <ol class="num">
+        <li><strong>La productividad individual no se suma sola.</strong> Sin un mecanismo que la comparta, se queda en cada persona.</li>
+        <li><strong>Un dato de calidad es necesario, pero no basta.</strong> El valor aparece al interpretarlo desde la estrategia y convertirlo en acción.</li>
+        <li><strong>La IEP convierte el desempeño individual</strong> en <em>Augmented Collective Intelligence</em>.</li>
+        <li><strong>Los agentes no compiten con este modelo.</strong> Son una de sus piezas.</li>
+        <li><strong>Alguien tiene que liderarlo:</strong> el <em>Head of AI Operations</em>.</li>
+      </ol>
+    </aside>
+  </div>
+  <div class="foot"><span>Constantino De Zabala Zamora · Executive Insight Nº 01 · v1.0</span><span class="pn">1 / 5</span></div>
+</section>
+
+<!-- ======================= PAGE 2 ======================= -->
+<section class="page">
+  <div class="run"><span><b>IEP</b> · Del desempeño individual a la inteligencia colectiva aumentada</span><span>Executive Insight Nº 01</span></div>
+
+  <div class="kick">01 · La paradoja de la adopción</div>
+  <h2>Cincuenta copilotos no hacen una organización más lista</h2>
+  <div class="cols2">
+    <p>Imagina un equipo B2B de cincuenta profesionales. Cada uno aprende algo valioso cada semana: qué le preocupa de verdad a un cliente, qué objeción tumba una propuesta, qué sector empieza a moverse antes que los demás, qué solución funcionó y cuál no.</p>
+    <p>Ahora dale a cada uno su propio asistente de IA. Trabajarán más rápido, sin duda. Pero lo que aprende el profesional número 17 sigue sin llegar al 32. Lo que descubre un equipo en Madrid no llega al de Bogotá. Al final, la IA multiplica la velocidad de cada persona y deja intacta la fragmentación.</p>
+    <p>Cada interacción profesional genera dos tipos de valor. El <strong>valor inmediato</strong> es resolver la necesidad del cliente o abrir una oportunidad. El <strong>valor acumulativo</strong> es el conocimiento que esa interacción deja para que otros lo hagan mejor la próxima vez. Casi todas las organizaciones capturan el primero. Muy pocas tienen un mecanismo para capitalizar el segundo.</p>
+    <p>Por eso muchas métricas de adopción engañan. Usuarios activos, número de <em>prompts</em> u horas ahorradas indican cuánto se usa la IA, pero no si la organización piensa, decide y aprende mejor como conjunto. Esa es la pregunta que de verdad importa en un comité.</p>
+  </div>
+
+  <div class="fig">
+    <div class="cap"><b>Figura 1</b><span>Tres trayectorias posibles de capacidad organizacional a medida que se acumula experiencia</span></div>
+    <svg viewBox="0 0 640 168" width="100%" style="max-height:44mm">
+      <defs><linearGradient id="g1" x1="0" x2="1"><stop offset="0" stop-color="#12A592" stop-opacity=".0"/><stop offset="1" stop-color="#12A592" stop-opacity=".16"/></linearGradient></defs>
+      <g stroke="#E3E8EC" stroke-width="1"><line x1="60" y1="20" x2="600" y2="20"/><line x1="60" y1="60" x2="600" y2="60"/><line x1="60" y1="100" x2="600" y2="100"/><line x1="60" y1="140" x2="600" y2="140"/></g>
+      <path d="M60 10 V150 H600" fill="none" stroke="#8C99A5" stroke-width="1"/>
+      <path d="M60 142 C220 128 400 116 600 106" fill="none" stroke="#9AA7B3" stroke-width="2.2"/>
+      <path d="M60 142 C220 120 420 92 600 66" fill="none" stroke="#5E93BD" stroke-width="2.4"/>
+      <path d="M60 142 C260 140 420 80 600 16 L600 150 L60 150 Z" fill="url(#g1)"/>
+      <path d="M60 142 C260 140 420 80 600 16" fill="none" stroke="#0E8577" stroke-width="3.2"/>
+      <circle cx="600" cy="16" r="4" fill="#0E8577"/><circle cx="600" cy="66" r="3.4" fill="#5E93BD"/><circle cx="600" cy="106" r="3.4" fill="#9AA7B3"/>
+      <g font-size="10"><line x1="80" y1="22" x2="100" y2="22" stroke="#0E8577" stroke-width="3.2"/><text x="106" y="26" font-weight="700" fill="#0E8577">Augmented Collective Intelligence (IEP)</text>
+      <line x1="80" y1="38" x2="100" y2="38" stroke="#5E93BD" stroke-width="2.4"/><text x="106" y="42" fill="#3F6E95">Automatización agéntica</text>
+      <line x1="80" y1="54" x2="100" y2="54" stroke="#9AA7B3" stroke-width="2.2"/><text x="106" y="58" fill="#6B7885">Productividad individual con IA</text></g>
+      <text x="330" y="163" text-anchor="middle" font-size="9.5" fill="#6B7885">Tiempo y experiencia acumulada →</text>
+      <text transform="translate(44 84) rotate(-90)" text-anchor="middle" font-size="9.5" fill="#6B7885">Capacidad organizacional</text>
+      <g font-size="9" fill="#17212B"><rect x="300" y="118" width="140" height="22" rx="3" fill="#fff" stroke="#D9E0E6"/><text x="310" y="132">Aquí empieza el efecto compuesto</text></g>
+      <path d="M440 129 L470 104" stroke="#0E8577" stroke-width="1" stroke-dasharray="3 2"/>
+    </svg>
+    <div class="note">Representación conceptual de la hipótesis del marco, no una proyección cuantitativa. Los sistemas agénticos también pueden incorporar aprendizaje acumulativo.</div>
+  </div>
+
+  <div class="kick">02 · Del dato a la decisión</div>
+  <h2>El eslabón que falta es la interpretación estratégica</h2>
+  <div class="grid2" style="grid-template-columns:1.05fr 1fr;gap:7mm">
+    <div>
+      <p>Durante veinte años hemos invertido en capturar, ordenar y visualizar información. Ha servido: hoy los datos son mejores que nunca. Pero un dato excelente no garantiza una buena decisión. <strong>Entre la información y la decisión hay un espacio de enorme valor que casi nadie gestiona: la interpretación desde la estrategia del negocio.</strong></p>
+      <p>Una IEP no termina su trabajo cuando la información está disponible. Lo termina cuando esa información ha servido para tomar una decisión, ejecutar una acción y dejar un aprendizaje para la siguiente vez.</p>
+      <svg viewBox="0 0 300 150" width="100%" style="margin-top:1mm">
+        <g font-size="9.2">
+          <rect x="0" y="0" width="300" height="17" rx="3" fill="#EEF2F5"/><text x="8" y="12" fill="#3D4A57"><tspan font-weight="700">1 · Data</tspan> · capturado, fiable, estructurado</text>
+          <rect x="0" y="21" width="300" height="17" rx="3" fill="#EEF2F5"/><text x="8" y="33" fill="#3D4A57"><tspan font-weight="700">2 · Information</tspan> · contextualizada e integrada</text>
+          <rect x="0" y="42" width="300" height="17" rx="3" fill="#EEF2F5"/><text x="8" y="54" fill="#3D4A57"><tspan font-weight="700">3 · Knowledge</tspan> · con experiencia de la organización</text>
+          <rect x="0" y="63" width="300" height="17" rx="3" fill="#0E8577"/><text x="8" y="75" fill="#fff"><tspan font-weight="700">4 · Strategic Intelligence</tspan> · leída desde la visión</text>
+          <rect x="0" y="84" width="300" height="17" rx="3" fill="#0E8577"/><text x="8" y="96" fill="#fff"><tspan font-weight="700">5 · Actionable Intelligence</tspan> · acciones concretas</text>
+          <rect x="0" y="105" width="300" height="17" rx="3" fill="#0B1F33"/><text x="8" y="117" fill="#fff"><tspan font-weight="700">6 · Decision &amp; Execution</tspan> · ágil y alineada</text>
+          <rect x="0" y="126" width="300" height="17" rx="3" fill="#0B1F33"/><text x="8" y="138" fill="#7FD8C6"><tspan font-weight="700">7 · Collective Learning</tspan> · vuelve al sistema ↺</text>
+        </g>
+      </svg>
+      <div class="tiny" style="margin-top:.5mm">Los sistemas de información suelen quedarse en los niveles 1–3. La IEP opera sobre todo en el tramo 4–7.</div>
+    </div>
+    <div>
+      <h3>Mismo dato, cinco decisiones distintas</h3>
+      <p class="small" style="color:var(--ink2)">Un cliente multinacional anuncia su expansión en Oriente Medio. Lo que conviene hacer depende de la estrategia de quien recibe la noticia:</p>
+      <table>
+        <tr><th>Prioridad</th><th>Lectura IEP</th><th>Acción</th></tr>
+        <tr><td>Crecer fuera</td><td>Acompañar al cliente a nuevos mercados</td><td>Reunión con sus responsables regionales</td></tr>
+        <tr><td>Rentabilidad</td><td>Contrato posible, con más coste de ejecución</td><td>Evaluar margen y capacidad</td></tr>
+        <tr><td>Fidelización</td><td>Ocasión de reforzar la relación</td><td>Propuesta de colaboración plurianual</td></tr>
+        <tr><td>Innovación</td><td>Espacio para una solución nueva</td><td>Sesión de co-diseño</td></tr>
+        <tr><td>Riesgo</td><td>Nueva exposición geopolítica y operativa</td><td>Evaluación antes de comprometer recursos</td></tr>
+      </table>
+      <div class="pull">El dato es el mismo. La inteligencia, no.</div>
+      <p class="small">A esto lo llamo <span class="en">Strategically Contextualized Intelligence</span>: la inteligencia nunca se genera en abstracto, sino en función de la visión, las prioridades, las capacidades y las restricciones de cada organización.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Constantino De Zabala Zamora · Intelligence Engine Platforms</span><span class="pn">2 / 5</span></div>
+</section>
+
+<!-- ======================= PAGE 3 ======================= -->
+<section class="page">
+  <div class="run"><span><b>IEP</b> · Del desempeño individual a la inteligencia colectiva aumentada</span><span>Executive Insight Nº 01</span></div>
+
+  <div class="kick">03 · El marco</div>
+  <h2>Qué es (y qué no es) una Intelligence Engine Platform</h2>
+
+  <div class="grid2" style="grid-template-columns:1fr 1fr;gap:7mm;align-items:start">
+    <div>
+      <div class="dark" style="margin-bottom:3mm">
+        <div class="tiny" style="color:var(--mint);letter-spacing:.14em;text-transform:uppercase;font-weight:700;margin-bottom:1.5mm">Definición de referencia</div>
+        <p class="serif" style="font-size:9.8pt;line-height:1.4;color:#fff;margin:0">An Intelligence Engine Platform (IEP) is an AI-enabled organizational architecture designed to consolidate sustainable AI adoption by transforming individual performance into continuously evolving <span style="color:var(--mint)">Augmented Collective Intelligence</span>.</p>
+        <p class="small" style="margin:2mm 0 0;color:#B9CFDD">Built on data excellence, knowledge sharing and robust knowledge management, it interprets information through the organization's strategic vision, recommends concrete courses of action and develops talent within the flow of work.</p>
+      </div>
+      <p>Dicho en sencillo: una IEP es <strong>el sistema operativo de la inteligencia de una organización</strong>. Une a las personas, el conocimiento acumulado, los agentes de IA y la estrategia en un ciclo continuo. Cada aportación individual alimenta la inteligencia colectiva, y esa inteligencia colectiva hace mejor a cada profesional.</p>
+      <p>No es otro CRM con IA. Cada sistema empresarial resuelve una parte del problema; ninguno se ocupa de conectarlas:</p>
+      <table style="margin-top:1mm">
+        <tr><td>CRM · ERP</td><td>Gestionan relaciones y recursos</td></tr>
+        <tr><td>BI</td><td>Analiza lo que ya ha pasado</td></tr>
+        <tr><td>Copiloto de IA</td><td>Asiste a una persona en una tarea</td></tr>
+        <tr><td>Agente de IA</td><td>Ejecuta tareas con cierta autonomía</td></tr>
+        <tr><td>LMS</td><td>Gestiona la formación</td></tr>
+        <tr class="hl"><td>IEP</td><td><strong>Integra inteligencia, decisión, ejecución y desarrollo del talento en un solo ciclo</strong></td></tr>
+      </table>
+    </div>
+
+    <div class="fig" style="margin:0">
+      <div class="cap"><b>Figura 2</b><span>La arquitectura del paradigma IEP</span></div>
+      <svg viewBox="0 0 300 352" width="100%">
+        <g font-size="9" text-anchor="middle">
+          <rect x="0" y="0" width="300" height="34" rx="4" fill="#0B1F33"/>
+          <text x="150" y="14" fill="#8DB9D6" font-size="7" letter-spacing="1.4">DIRECCIÓN ESTRATÉGICA</text>
+          <text x="150" y="27" fill="#fff" font-size="11" font-weight="700">Business Vision &amp; Strategy</text>
+          <path d="M150 34 V44" stroke="#8C99A5"/>
+          <rect x="30" y="44" width="240" height="32" rx="4" fill="#fff" stroke="#0B1F33" stroke-width="1.2"/>
+          <text x="150" y="57" fill="#6B7885" font-size="7" letter-spacing="1.4">LIDERAZGO DE LA TRANSFORMACIÓN</text>
+          <text x="150" y="70" fill="#0B1F33" font-size="10.5" font-weight="700">Head of AI Operations</text>
+          <path d="M150 76 V86" stroke="#8C99A5"/>
+          <rect x="0" y="86" width="300" height="138" rx="5" fill="#12304A"/>
+          <text x="150" y="102" fill="#7FD8C6" font-size="7" letter-spacing="1.4">ARQUITECTURA HABILITADORA</text>
+          <text x="150" y="116" fill="#fff" font-size="12" font-weight="700">Intelligence Engine Platform</text>
+        </g>
+        <g font-size="8.2" text-anchor="middle" fill="#fff">
+          <rect x="10" y="125" width="88" height="26" rx="3" fill="#1C4563"/><text x="54" y="141">Data Excellence</text>
+          <rect x="106" y="125" width="88" height="26" rx="3" fill="#1C4563"/><text x="150" y="141">Knowledge Sharing</text>
+          <rect x="202" y="125" width="88" height="26" rx="3" fill="#1C4563"/><text x="246" y="136">Robust Knowledge</text><text x="246" y="146">Management</text>
+          <rect x="10" y="156" width="88" height="26" rx="3" fill="#1C4563"/><text x="54" y="167">Strategic</text><text x="54" y="177">Interpretation</text>
+          <rect x="106" y="156" width="88" height="26" rx="3" fill="#1C4563"/><text x="150" y="167">Action</text><text x="150" y="177">Recommendation</text>
+          <rect x="202" y="156" width="88" height="26" rx="3" fill="#1C4563"/><text x="246" y="167">Agentic</text><text x="246" y="177">Orchestration</text>
+          <rect x="10" y="188" width="280" height="28" rx="3" fill="#0E8577"/>
+          <text x="150" y="200" font-weight="700" font-size="8.6">Continuous Talent Development</text>
+          <text x="150" y="211" fill="#D2F3EC" font-size="7.6">Knowledge · Skills · Behaviors</text>
+        </g>
+        <g font-size="9" text-anchor="middle">
+          <path d="M150 224 V236" stroke="#8C99A5"/>
+          <rect x="0" y="236" width="300" height="40" rx="5" fill="#0E8577"/>
+          <text x="150" y="251" fill="#D2F3EC" font-size="7" letter-spacing="1.4">CAPACIDAD ORGANIZACIONAL</text>
+          <text x="150" y="267" fill="#fff" font-size="12.5" font-weight="700">Augmented Collective Intelligence</text>
+          <path d="M150 276 V288" stroke="#8C99A5"/>
+          <rect x="0" y="288" width="300" height="40" rx="5" fill="#E6F4F0" stroke="#0E8577"/>
+          <text x="150" y="303" fill="#0E8577" font-size="7" letter-spacing="1.4">RESULTADO ESTRATÉGICO</text>
+          <text x="150" y="319" fill="#0B1F33" font-size="11" font-weight="700">Sustainable AI Adoption &amp; Performance</text>
+          <path d="M300 308 C318 308 318 18 300 18" fill="none" stroke="#0E8577" stroke-width="1.2" stroke-dasharray="3 3"/>
+          <text x="150" y="344" fill="#6B7885" font-size="8">Mejores decisiones · mejores capacidades · mejor desempeño ↺</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+
+  <div class="kick" style="margin-top:4mm">¿Y los agentes?</div>
+  <div class="grid2" style="grid-template-columns:.85fr 1.15fr;gap:7mm">
+    <div>
+      <p>La pregunta llega siempre: si ya se pueden encadenar agentes de IA que investigan, analizan y ejecutan, ¿para qué otro marco? Porque responden a preguntas distintas.</p>
+      <p>La arquitectura agéntica responde a una pregunta tecnológica: <em>¿cómo coordino varias IA para resolver esta tarea?</em> La IEP responde a una pregunta organizacional: <em>¿cómo convierto lo que sabe, decide y aprende cada persona en una capacidad que haga mejor a toda la organización?</em></p>
+      <p>Los sistemas multiagente actuales ya tienen memoria compartida y colaboración, así que la diferencia no está en lo que un agente puede o no puede hacer. Está en <strong>el modelo de gestión que decide para qué se usan</strong>. Por eso los agentes viven dentro de la IEP, como una de sus piezas.</p>
+    </div>
+    <table>
+      <tr><th></th><th>Visión agéntica</th><th>Visión IEP</th></tr>
+      <tr><td>Punto de partida</td><td>Una tarea o un objetivo</td><td>La visión estratégica del negocio</td></tr>
+      <tr><td>Pregunta clave</td><td>¿Cómo resuelvo esto?</td><td>¿Qué deberíamos hacer, por qué y cómo?</td></tr>
+      <tr><td>Unidad</td><td>Agente y tarea</td><td>Profesional, equipo y organización</td></tr>
+      <tr><td>Papel de la persona</td><td>Supervisa o solicita</td><td>Genera, valida y usa inteligencia</td></tr>
+      <tr><td>Aprendizaje</td><td>Mejoran agentes y procesos</td><td>Mejoran agentes, personas y organización</td></tr>
+      <tr><td>Éxito</td><td>Velocidad, precisión, autonomía</td><td>Calidad de decisión, alineamiento, impacto</td></tr>
+      <tr class="hl"><td>Resultado</td><td>Procesos más inteligentes</td><td><strong>Organizaciones más inteligentes</strong></td></tr>
+    </table>
+  </div>
+  <div class="foot"><span>Constantino De Zabala Zamora · Intelligence Engine Platforms</span><span class="pn">3 / 5</span></div>
+</section>
+
+<!-- ======================= PAGE 4 ======================= -->
+<section class="page">
+  <div class="run"><span><b>IEP</b> · Del desempeño individual a la inteligencia colectiva aumentada</span><span>Executive Insight Nº 01</span></div>
+
+  <div class="kick">04 · El efecto compuesto</div>
+  <h2>Cuando lo que descubre una persona lo aprovechan cincuenta</h2>
+  <div class="grid2" style="grid-template-columns:1fr 1fr;gap:7mm">
+    <p>Un caso de <em>Corporate Relations</em>: una profesional detecta en una reunión que los bancos empiezan a pedir formación en gobernanza de IA. En el modelo tradicional, eso acaba en una nota del CRM. En uno agéntico, varios agentes investigan, buscan cuentas y preparan una propuesta. Va más rápido, pero sigue siendo un único hilo.</p>
+    <p>En una IEP, ese hallazgo pone en marcha un circuito (figura 3) que acaba beneficiando a toda la organización. A esto lo llamo <span class="en">Collective Intelligence Compounding</span>: <strong>la inteligencia, como el capital, rinde más cuanto más circula y se reinvierte.</strong></p>
+  </div>
+
+  <div class="fig">
+    <div class="cap"><b>Figura 3</b><span>Del hallazgo individual a la capacidad colectiva: el circuito IEP en ocho pasos</span></div>
+    <svg viewBox="0 0 640 118" width="100%" id="flow"></svg>
+  </div>
+
+  <div class="grid2" style="grid-template-columns:1fr 1fr;gap:7mm;margin-top:2mm">
+    <div>
+      <h3>Knowledge Pull frente a Intelligence Push</h3>
+      <p class="small">Un buen <em>Knowledge Management</em> no se construye con repositorios, sino con una dinámica constante de compartir, validar y reutilizar. Pero la IEP va un paso más allá. Hoy el conocimiento espera a que alguien sepa qué buscar, dónde y a quién preguntar. En una IEP, el sistema detecta qué es relevante para ti, ahora, en este cliente, y te lo propone con una acción, siempre dentro de los permisos y la confidencialidad de cada caso.</p>
+      <table>
+        <tr><th></th><th>Knowledge Pull</th><th>Intelligence Push</th></tr>
+        <tr><td>Iniciativa</td><td>La persona busca</td><td>El sistema propone</td></tr>
+        <tr><td>Contexto</td><td>El que aporta el usuario</td><td>Individual, colectivo y estratégico</td></tr>
+        <tr><td>Entrega</td><td>Información</td><td>Interpretación y recomendación</td></tr>
+        <tr><td>Alcance</td><td>Necesidades conocidas</td><td>También las que nadie ha detectado</td></tr>
+      </table>
+      <p class="small" style="margin-top:2mm"><strong>El conocimiento colectivo tiene que estar disponible. Sobre todo, tiene que activarse.</strong></p>
+    </div>
+    <div>
+      <div class="kick">05 · Talento</div>
+      <h3 style="font-size:12pt;font-family:'Newsreader',Georgia,serif;font-weight:500">Desarrollar el talento, no solo compensarlo</h3>
+      <p class="small">Una organización que usa la IA para tapar siempre las carencias de su gente no está desarrollando talento: está creando dependencia. Por eso la IEP incluye <span class="en">Continuous Talent Development</span>, centrado en tres palancas concretas y medibles:</p>
+      <div class="grid3" style="margin:2mm 0 2.5mm">
+        <div class="box" style="padding:2.8mm"><div style="font-weight:800;color:var(--teal);font-size:9pt">Knowledge</div><div class="tiny" style="color:var(--ink2)">Lo que sabemos: cliente, sector, portfolio, metodología.</div></div>
+        <div class="box" style="padding:2.8mm"><div style="font-weight:800;color:var(--teal);font-size:9pt">Skills</div><div class="tiny" style="color:var(--ink2)">Lo que sabemos hacer: diagnosticar, negociar, analizar.</div></div>
+        <div class="box" style="padding:2.8mm"><div style="font-weight:800;color:var(--teal);font-size:9pt">Behaviors</div><div class="tiny" style="color:var(--ink2)">Cómo actuamos: proactividad, colaboración, criterio.</div></div>
+      </div>
+      <p class="small">Se mapean las competencias que pide la estrategia, se detectan brechas en la actividad real y se ofrece aprendizaje justo cuando hace falta, con criterios transparentes y supervisión humana. Desarrollo, no vigilancia.</p>
+      <div class="dark" style="padding:3.5mm 4mm">
+        <div class="tiny" style="color:var(--mint);letter-spacing:.14em;text-transform:uppercase;font-weight:700">Dual Augmentation Principle</div>
+        <p class="small" style="margin:1mm 0 0;color:#DCE8F0">La IA debe aumentar a la vez <strong>lo que la persona rinde hoy</strong> y <strong>lo que será capaz de hacer mañana</strong>. La organización aprende de su gente y su gente aprende de la organización.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="fig" style="margin-top:3.5mm">
+    <div class="cap"><b>Figura 4</b><span>Cuatro formas de adoptar IA. La cuarta integra y capitaliza las otras tres</span></div>
+    <svg viewBox="0 0 640 74" width="100%">
+      <g font-size="9">
+        <rect x="0" y="0" width="152" height="70" rx="4" fill="#F2F6F8"/>
+        <text x="10" y="15" font-size="7" fill="#6B7885" letter-spacing="1.2">MODELO 1</text>
+        <text x="10" y="31" font-weight="700" fill="#0B1F33">Individual AI Adoption</text>
+        <text x="10" y="46" fill="#3D4A57" font-size="8">Más productividad personal.</text>
+        <text x="10" y="58" fill="#3D4A57" font-size="8">El aprendizaje queda disperso.</text>
+        <rect x="162" y="0" width="152" height="70" rx="4" fill="#F2F6F8"/>
+        <text x="172" y="15" font-size="7" fill="#6B7885" letter-spacing="1.2">MODELO 2</text>
+        <text x="172" y="31" font-weight="700" fill="#0B1F33">Process-Centric AI</text>
+        <text x="172" y="46" fill="#3D4A57" font-size="8">IA en procesos concretos:</text>
+        <text x="172" y="58" fill="#3D4A57" font-size="8">eficiencia y coste.</text>
+        <rect x="324" y="0" width="152" height="70" rx="4" fill="#E6EFF5"/>
+        <text x="334" y="15" font-size="7" fill="#6B7885" letter-spacing="1.2">MODELO 3</text>
+        <text x="334" y="31" font-weight="700" fill="#0B1F33">Agentic AI Adoption</text>
+        <text x="334" y="46" fill="#3D4A57" font-size="8">Agentes que colaboran y</text>
+        <text x="334" y="58" fill="#3D4A57" font-size="8">ejecutan con autonomía.</text>
+        <rect x="486" y="0" width="154" height="70" rx="4" fill="#0E8577"/>
+        <text x="496" y="15" font-size="7" fill="#D2F3EC" letter-spacing="1.2">MODELO 4 · IEP</text>
+        <text x="496" y="31" font-weight="700" fill="#fff">Collective Intelligence-</text>
+        <text x="496" y="43" font-weight="700" fill="#fff">Driven AI Adoption</text>
+        <text x="496" y="58" fill="#D2F3EC" font-size="8">Personas + IA + estrategia ↺</text>
+        <path d="M152 35 h10 M314 35 h10 M476 35 h10" stroke="#8C99A5" stroke-width="1.2"/>
+      </g>
+    </svg>
+  </div>
+    <div class="dark" style="margin-top:3.5mm;padding:4mm 5mm">
+      <h3 style="font-size:10pt">Cinco preguntas para tu próximo comité</h3>
+      <ol class="num small" style="color:#DCE8F0;margin-top:2mm;column-count:2;column-gap:8mm">
+        <li>Si mañana se va tu mejor profesional, ¿qué parte de lo que sabe se queda en la organización?</li>
+        <li>¿Lo que descubre un equipo llega a los demás en días, en meses o nunca?</li>
+        <li>¿Tus sistemas interpretan la información desde tu estrategia o solo la muestran?</li>
+        <li>¿Mides cuánto se usa la IA o cuánto mejor decidís gracias a ella?</li>
+        <li>¿Quién responde hoy de que la IA haga más inteligente a la organización, y no solo a las personas?</li>
+      </ol>
+    </div>
+  <div class="foot"><span>Constantino De Zabala Zamora · Intelligence Engine Platforms</span><span class="pn">4 / 5</span></div>
+</section>
+
+<!-- ======================= PAGE 5 ======================= -->
+<section class="page">
+  <div class="run"><span><b>IEP</b> · Del desempeño individual a la inteligencia colectiva aumentada</span><span>Executive Insight Nº 01</span></div>
+
+  <div class="kick">06 · Liderazgo y medida</div>
+  <h2>El rol que va a cambiar las reglas: Head of AI Operations</h2>
+  <div class="grid2" style="grid-template-columns:1.1fr .9fr;gap:7mm">
+    <div>
+      <p>Hoy la IA tiene muchos responsables: el CIO, la infraestructura; el CTO, la tecnología; el CDO, el dato; el CAIO, la estrategia y la gobernanza; el COO, la eficiencia operativa. Falta alguien cuyo trabajo sea <strong>conseguir que el uso individual de la IA produzca valor colectivo</strong>. Esa es la misión del <span class="en">Head of AI Operations</span>.</p>
+      <p>No hace falta crear otro departamento. Hace falta un mandato ejecutivo que una tecnología, estrategia, personas, conocimiento y desempeño, y que gestione un activo que hasta ahora no tenía dueño: <strong>la capacidad intelectual colectiva de la organización</strong>. Dirigir operaciones pasa a ser también gestionar inteligencia.</p>
+      <div class="grid2" style="gap:3mm;margin-top:1mm">
+        <ol class="num small" style="margin:0">
+          <li>Gobernar la adopción real de la IA</li>
+          <li>Garantizar la excelencia del dato</li>
+          <li>Hacer circular el conocimiento</li>
+          <li>Convertir aportaciones en capacidad colectiva</li>
+        </ol>
+        <ol class="num small" style="margin:0;counter-reset:n 4">
+          <li>Alinear la interpretación con la estrategia</li>
+          <li>Orquestar agentes al servicio del negocio</li>
+          <li>Llevar recomendaciones a cada decisión</li>
+          <li>Desarrollar el talento en el flujo de trabajo</li>
+        </ol>
+      </div>
+    </div>
+    <div class="fig" style="margin:0">
+      <div class="cap"><b>Figura 5</b><span>AI Adoption Consolidation Flywheel</span></div>
+      <svg viewBox="0 0 260 214" width="100%" id="fly"></svg>
+      <div class="note">Hipótesis: cuanto más valor recibe cada profesional de la inteligencia colectiva, más la usa y más aporta. La adopción deja de depender solo de formación e instrucciones.</div>
+    </div>
+  </div>
+
+  <h3 style="margin-top:3mm">Cambiar lo que medimos</h3>
+  <div class="grid2" style="grid-template-columns:1.25fr .75fr;gap:7mm">
+    <table>
+      <tr><th>KPI habituales de adopción</th><th>KPI de transformación IEP</th></tr>
+      <tr><td>Usuarios activos</td><td>Profesionales que aportan a la inteligencia colectiva</td></tr>
+      <tr><td>Número de <em>prompts</em></td><td>Conocimiento generado, validado y reutilizado</td></tr>
+      <tr><td>Horas ahorradas</td><td>Menos tiempo hasta una decisión bien tomada</td></tr>
+      <tr><td>Agentes desplegados</td><td>Valor de negocio generado por esos agentes</td></tr>
+      <tr><td>Cursos completados</td><td>Mejora demostrada en Knowledge, Skills y Behaviors</td></tr>
+      <tr><td>Productividad individual</td><td>Desempeño colectivo y menor dependencia de personas clave</td></tr>
+    </table>
+    <div class="box">
+      <div class="tiny" style="color:var(--teal);letter-spacing:.14em;text-transform:uppercase;font-weight:700">Nuevo indicador</div>
+      <div class="serif" style="font-size:13pt;color:var(--navy);line-height:1.15;margin:1mm 0 1.5mm">Return on Collective Intelligence (ROCI)</div>
+      <p class="small" style="margin:0">Mide el valor de negocio que genera convertir conocimiento y capacidades individuales en inteligencia colectiva. Antes de fijar una fórmula, cada organización tiene que acordar qué beneficios son atribuibles y cómo medirlos sin contarlos dos veces.</p>
+    </div>
+  </div>
+
+  <div style="margin-top:4mm">
+    <div>
+      <h3>Cómo ponerlo a prueba en 90 días</h3>
+      <p class="small" style="margin-bottom:1.5mm">Un marco tiene que demostrar su valor. Propongo empezar por un piloto en un equipo B2B:</p>
+      <div class="grid3">
+        <div class="box" style="padding:3mm"><div style="font-weight:800;color:var(--teal);font-size:8pt">Días 1–30 · Mapear</div><div class="small">Conocimiento crítico y competencias del rol. Fijar la línea base.</div></div>
+        <div class="box" style="padding:3mm"><div style="font-weight:800;color:var(--teal);font-size:8pt">Días 31–60 · Activar</div><div class="small">Compartir, interpretar, recomendar y formar dentro del trabajo diario.</div></div>
+        <div class="box" style="padding:3mm"><div style="font-weight:800;color:var(--teal);font-size:8pt">Días 61–90 · Comparar</div><div class="small">Frente a equipos con IA individual o agentes: calidad de decisión, transferencia de conocimiento y tiempo de desarrollo.</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="pull" style="margin-top:4mm;font-size:15pt">La próxima carrera de la IA puede que no sea tecnológica. Puede que sea organizacional. Y la ventaja será de quien empiece a acumular inteligencia colectiva antes que los demás.</div>
+
+  <div style="display:grid;grid-template-columns:1.05fr 1fr 1fr;gap:5mm;border-top:1pt solid var(--navy);padding-top:2.5mm;margin-top:1mm" class="tiny">
+    <div><strong style="font-size:7.2pt">Sobre el autor.</strong> Constantino De Zabala Zamora es consultor de estrategia y transformación empresarial en DBCG y autor de <em>Innotective: Solving Business Challenges with a Detective's Mindset</em> (2025). Si este marco conecta con un reto de tu organización, conversemos: <strong>www.dbcg.es</strong></div>
+    <div><strong style="font-size:7.2pt">Sobre hombros de gigantes.</strong> El marco se apoya en la inteligencia colectiva (T. Malone, A. Woolley), la creación de conocimiento organizacional (Nonaka y Takeuchi), las organizaciones que aprenden (Senge; Argyris y Schön), los sistemas de memoria transactiva y el <em>learning in the flow of work</em> (J. Bersin). Dialoga con el «Intelligence Engine» del World Economic Forum (2026) y con los estudios recientes sobre equipos humano-IA.</div>
+    <div><strong style="font-size:7.2pt">Cómo citar.</strong> De Zabala Zamora, C. (2026). <em>Intelligence Engine Platforms (IEP): From Individual Performance to Augmented Collective Intelligence.</em> Executive Insight Nº 01, v1.0. Licencia CC BY-NC-ND 4.0. La aportación del autor es la integración de estas disciplinas en el marco IEP. Es una propuesta conceptual cuyas relaciones causales están pendientes de validación empírica.</div>
+  </div>
+  <div class="foot"><span>© 2026 Constantino De Zabala Zamora · CC BY-NC-ND 4.0</span><span class="pn">5 / 5</span></div>
+</section>
+
+<script>
+/* ---------- Cover network: scattered individuals → engine core → dense collective mesh ---------- */
+(function(){
+  const svg=document.getElementById('coverNet'),NS='http://www.w3.org/2000/svg';
+  let s=7;const rnd=()=>{s=(s*16807)%2147483647;return (s-1)/2147483646};
+  const el=(t,a)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);svg.appendChild(e);return e};
+  const cx=470,cy=230;
+  // faint grid
+  for(let x=0;x<=794;x+=34)el('line',{x1:x,y1:0,x2:x,y2:627,stroke:'#5FA9C4','stroke-opacity':.05});
+  for(let y=0;y<=627;y+=34)el('line',{x1:0,y1:y,x2:794,y2:y,stroke:'#5FA9C4','stroke-opacity':.05});
+  // orbits
+  [70,120,175,235].forEach((r,i)=>el('ellipse',{cx,cy,rx:r*1.35,ry:r*.78,fill:'none',stroke:'#7FD8C6','stroke-opacity':.10+i*.02,'stroke-dasharray':i%2?'2 6':'none',transform:`rotate(-14 ${cx} ${cy})`}));
+  // individuals (left), isolated
+  const ind=[];for(let i=0;i<26;i++){ind.push([30+rnd()*230,40+rnd()*330])}
+  ind.forEach(p=>{
+    el('path',{d:`M${p[0]} ${p[1]} Q ${(p[0]+cx)/2} ${p[1]} ${cx-40} ${cy}`,fill:'none',stroke:'#8DB9D6','stroke-opacity':.16,'stroke-width':.8});
+  });
+  ind.forEach(p=>{el('circle',{cx:p[0],cy:p[1],r:2.6+rnd()*1.6,fill:'#8DB9D6','fill-opacity':.7})});
+  // collective mesh (right)
+  const mesh=[];for(let i=0;i<46;i++){const a=rnd()*Math.PI*2,r=60+Math.sqrt(rnd())*200;mesh.push([cx+Math.cos(a)*r*1.25,cy+Math.sin(a)*r*.72])}
+  for(let i=0;i<mesh.length;i++)for(let j=i+1;j<mesh.length;j++){const d=Math.hypot(mesh[i][0]-mesh[j][0],mesh[i][1]-mesh[j][1]);if(d<95)el('line',{x1:mesh[i][0],y1:mesh[i][1],x2:mesh[j][0],y2:mesh[j][1],stroke:'#7FD8C6','stroke-opacity':(.36-d/400).toFixed(2),'stroke-width':.8})}
+  mesh.forEach(p=>el('line',{x1:cx,y1:cy,x2:p[0],y2:p[1],stroke:'#12A592','stroke-opacity':.10}));
+  mesh.forEach((p,i)=>{const r=2+rnd()*2.8;if(i%7==0)el('circle',{cx:p[0],cy:p[1],r:r+5,fill:'#7FD8C6','fill-opacity':.12});el('circle',{cx:p[0],cy:p[1],r,fill:i%3?'#7FD8C6':'#BFF3E6'})});
+  // core
+  const g=el('radialGradient',{id:'core'});
+  [['0','#BFF3E6',1],['.45','#12A592',.9],['1','#0E8577',0]].forEach(s=>{const st=document.createElementNS(NS,'stop');st.setAttribute('offset',s[0]);st.setAttribute('stop-color',s[1]);st.setAttribute('stop-opacity',s[2]);g.appendChild(st)});
+  el('circle',{cx,cy,r:70,fill:'url(#core)','fill-opacity':.55});
+  el('circle',{cx,cy,r:30,fill:'#0B1F33',stroke:'#7FD8C6','stroke-width':1.5});
+  const t=el('text',{x:cx,y:cy+6,'text-anchor':'middle','font-size':17,'font-weight':800,fill:'#fff','letter-spacing':1.5});t.textContent='IEP';
+  // fade bottom for legibility
+  const lg=el('linearGradient',{id:'fade',x1:0,y1:0,x2:0,y2:1});
+  [['0','#081A2B',0],['.45','#081A2B',0],['1','#081A2B',.96]].forEach(s=>{const st=document.createElementNS(NS,'stop');st.setAttribute('offset',s[0]);st.setAttribute('stop-color',s[1]);st.setAttribute('stop-opacity',s[2]);lg.appendChild(st)});
+  el('rect',{x:0,y:0,width:794,height:627,fill:'url(#fade)'});
+  const lab=(x,y,txt,c)=>{const e=el('text',{x,y,'font-size':9.5,'letter-spacing':2,fill:c,'font-weight':700});e.textContent=txt};
+  lab(32,88,'INDIVIDUAL PERFORMANCE','#8DB9D6');lab(586,88,'COLLECTIVE INTELLIGENCE','#7FD8C6');
+})();
+
+/* ---------- Figure 3: 8-step flow ---------- */
+(function(){
+  const svg=document.getElementById('flow'),NS='http://www.w3.org/2000/svg';
+  const el=(t,a,txt)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(txt)e.textContent=txt;svg.appendChild(e);return e};
+  const steps=[
+    ['Discovery','Alguien detecta','una necesidad'],
+    ['Collective Awareness','Se valida y pasa','a ser de todos'],
+    ['Pattern Recognition','Se cruza con lo','que vieron otros'],
+    ['Opportunity Activation','Se activan cuentas','parecidas'],
+    ['Solution Evolution','Se adapta','la oferta'],
+    ['Capability Development','El equipo se','forma en contexto'],
+    ['Strategic Alignment','La dirección','ajusta prioridades'],
+    ['Collective Feedback','Los resultados','vuelven al sistema'],
+  ];
+  const w=74,gap=6.3;
+  steps.forEach((s,i)=>{
+    const x=i*(w+gap),dark=i>=1&&i<=6;
+    el('rect',{x,y:8,width:w,height:84,rx:4,fill:i===0?'#F2F6F8':(i===7?'#0B1F33':'#0E8577'),'fill-opacity':i===0||i===7?1:(.55+i*.07)});
+    el('circle',{cx:x+12,cy:22,r:8,fill:i===0?'#0E8577':'#fff','fill-opacity':i===0?1:.95});
+    el('text',{x:x+12,y:25.5,'text-anchor':'middle','font-size':9,'font-weight':800,fill:i===0?'#fff':'#0B1F33'},String(i+1));
+    const c=i===0?'#0B1F33':'#fff',c2=i===0?'#3D4A57':(i===7?'#7FD8C6':'#E3F6F1');
+    const words=s[0].split(' ');
+    el('text',{x:x+6,y:46,'font-size':8.4,'font-weight':700,fill:c},words[0]);
+    if(words[1])el('text',{x:x+6,y:56,'font-size':8.4,'font-weight':700,fill:c},words[1]);
+    el('text',{x:x+6,y:72,'font-size':7,fill:c2},s[1]);
+    el('text',{x:x+6,y:82,'font-size':7,fill:c2},s[2]);
+    if(i<7)el('path',{d:`M${x+w+.5} 50 l${gap-1.5} 0`,stroke:'#0E8577','stroke-width':1.6});
+  });
+  el('path',{d:`M${7*(w+gap)+w/2} 92 V108 H${w/2} V92`,fill:'none',stroke:'#0E8577','stroke-width':1.2,'stroke-dasharray':'3 3'});
+  el('path',{d:`M${w/2-3} 96 L${w/2} 91 L${w/2+3} 96`,fill:'none',stroke:'#0E8577','stroke-width':1.2});
+  el('text',{x:320,y:116,'text-anchor':'middle','font-size':8,fill:'#6B7885'},'Cada vuelta del ciclo deja a la organización un poco más inteligente que la anterior');
+})();
+
+/* ---------- Figure 5: flywheel ---------- */
+(function(){
+  const svg=document.getElementById('fly'),NS='http://www.w3.org/2000/svg';
+  const el=(t,a,txt)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(txt)e.textContent=txt;svg.appendChild(e);return e};
+  const cx=130,cy=106,R=78;
+  const defs=el('defs',{});const m=document.createElementNS(NS,'marker');
+  [['id','ar'],['markerWidth',7],['markerHeight',7],['refX',5],['refY',3],['orient','auto']].forEach(a=>m.setAttribute(a[0],a[1]));
+  const mp=document.createElementNS(NS,'path');mp.setAttribute('d','M0 0 L6 3 L0 6 Z');mp.setAttribute('fill','#0E8577');m.appendChild(mp);defs.appendChild(m);
+  const L=[['Adopción','individual'],['Knowledge','Sharing'],['Inteligencia','colectiva'],['Decisiones','y acciones'],['Desempeño','organizacional'],['Confianza y','más adopción']];
+  for(let i=0;i<6;i++){
+    const a1=(i*60-90+22)*Math.PI/180,a2=(i*60-90+38)*Math.PI/180;
+    el('path',{d:`M${cx+R*Math.cos(a1)} ${cy+R*Math.sin(a1)} A${R} ${R} 0 0 1 ${cx+R*Math.cos(a2)} ${cy+R*Math.sin(a2)}`,fill:'none',stroke:'#0E8577','stroke-width':1.6,'marker-end':'url(#ar)'});
+  }
+  L.forEach((l,i)=>{const a=(i*60-90)*Math.PI/180,x=cx+R*1.02*Math.cos(a),y=cy+R*.98*Math.sin(a);
+    el('rect',{x:x-37,y:y-14,width:74,height:28,rx:4,fill:'#E6F4F0',stroke:'#7DB9AE'});
+    el('text',{x,y:y-2,'text-anchor':'middle','font-size':8,'font-weight':700,fill:'#0B1F33'},l[0]);
+    el('text',{x,y:y+8.5,'text-anchor':'middle','font-size':7.6,fill:'#0E6B60'},l[1]);
+  });
+  el('circle',{cx,cy,r:40,fill:'#0B1F33'});
+  el('text',{x:cx,y:cy-8,'text-anchor':'middle','font-size':7,fill:'#8DB9D6','letter-spacing':1},'LIDERADO POR');
+  el('text',{x:cx,y:cy+4,'text-anchor':'middle','font-size':9,'font-weight':700,fill:'#fff'},'Head of');
+  el('text',{x:cx,y:cy+15,'text-anchor':'middle','font-size':9,'font-weight':700,fill:'#fff'},'AI Operations');
+})();
+</script>
+</body>
+</html>
