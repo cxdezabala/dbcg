@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Argos — Radar de PyMEs · DBCG</title>
+<meta name="claude:search" content="Panel de prospección comercial de PyMEs españolas con un atlas por provincia, ranking por scoring editable, fichas de empresa, decisores, secuencias de mensajes y pipeline tipo kanban. Interfaz de dashboard con barra lateral oscura y mapa coroplético morado. Similar a un CRM o herramienta de lead generation.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="/vendor/react-18.3.1.production.min.js"></script>
-<script src="/vendor/react-dom-18.3.1.production.min.js"></script>
-<script src="/vendor/babel-standalone-7.23.5.min.js"></script>
-<script src="/argos/scoring.js"></script>
-<script src="/argos/catalog.js"></script>
+<script src="vendor/react-18.3.1.production.min.js"></script>
+<script src="vendor/react-dom-18.3.1.production.min.js"></script>
+<script src="vendor/babel-standalone-7.23.5.min.js"></script>
+<script src="argos/scoring.js"></script>
+<script src="argos/catalog.js"></script>
 <style>
 :root{
   --bg:#f5f6fb;--surface:#fff;--text:#14152b;--muted:#5b6178;--faint:#9aa0b9;
@@ -268,7 +269,7 @@ function App() {
   const notify = useCallback(m => { setToast(m); setTimeout(() => setToast(null), 3200); }, []);
   const update = useCallback(fn => setSt(s => { const n = typeof fn === 'function' ? fn(s) : { ...s, ...fn }; return n; }), []);
 
-  useEffect(() => { fetch('/argos/data/provinces.json').then(r => r.json()).then(setGeo); }, []);
+  useEffect(() => { fetch("argos/data/provinces.json").then(r => r.json()).then(setGeo); }, []);
   useEffect(() => { localStorage.setItem(LS_KEY, JSON.stringify(st)); }, [st]);
 
   // Conexión con el servidor (opcional): sesión del asesor + datos en KV.
