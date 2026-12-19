@@ -1,0 +1,160 @@
+// Argos — radar de PyMEs de DBCG. Una sola función (límite de 12 funciones
+// del plan Hobby de Vercel) con acciones:
+//   GET  ?action=status            estado de sesión y conectores (público, sin datos)
+//   GET  ?action=data              empresas, inscripciones, ajustes, log (sesión)
+//   GET  ?action=tick              cron diario: envía pasos de secuencia vencidos
+//   POST {action:'save-companies', companies[]}  · {action:'delete-companies', ids[]}
+//   POST {action:'save-settings', settings}
+//   POST {action:'save-enrollments', enrollments[]} · {action:'delete-enrollments', ids[]}
+//   POST {action:'suppress', email}
+//   POST {action:'research', company}            investigación IA con fuentes
+//   POST {action:'discover', sector, provincia, criterios}
+//   POST {action:'find-contacts', company}       Hunter + Apollo
+//   POST {action:'verify-email', email}
+//   POST {action:'personalize', template, company, contact, sender, service}
+//   POST {action:'send-email', to, subject, text, companyId}
+// Todo salvo status y tick exige la sesión del asesor (misma cookie que
+// Telos Advisor). Los datos de contactos nunca viven en el HTML.
+
+const { getSession } = require('./_lib/session');
+const store = require('./_lib/argos-store');
+const ai = require('./_lib/argos-ai');
+const contacts = require('./_lib/argos-contacts');
+const mail = require('./_lib/argos-mail');
+
+const MAX_BATCH = 500;
+
+function bad(res, code, msg) { res.status(code).json({ error: msg }); }
+
+async function tick(req, res) {
+  const cronSecret = process.env.CRON_SECRET;
+  if (cronSecret && req.headers['authorization'] !== `Bearer ${cronSecret}`) return bad(res, 401, 'No autorizado');
+  if (!mail.configured()) return res.status(200).json({ ok: true, sent: 0, note: 'Envío no configurado' });
+  const now = Date.now();
+  const suppressed = new Set((await store.getSuppressed()).map(e => e.toLowerCase()));
+  const enrollments = await store.listEnrollments();
+  let sent = 0; const changed = [];
+  for (const en of enrollments) {
+    if (!en.autoSend || en.paused || en.replied || !en.contactEmail) continue;
+    if (suppressed.has(en.contactEmail.toLowerCase())) { en.paused = true; changed.push(en); continue; }
+    // Un solo paso por inscripción y día, en orden.
+    const step = (en.steps || []).find(s => s.status === 'pendiente' || s.status === 'aprobado');
+    if (!step || new Date(step.due).getTime() > now) continue;
+    if (en.requireApproval && step.status !== 'aprobado') continue;
+    try {
+      const r = await mail.send({ to: en.contactEmail, subject: step.asunto, text: step.cuerpo });
+      step.status = 'enviado'; step.sentAt = new Date().toISOString(); step.messageId = r.id;
+      sent++;
+      await store.appendLog({ tipo: 'email', companyId: en.companyId, to: en.contactEmail, asunto: step.asunto, auto: true });
+    } catch (err) {
+      step.error = err.message;
+      await store.appendLog({ tipo: 'error', companyId: en.companyId, detalle: err.message });
+    }
+    changed.push(en);
+  }
+  await store.putEnrollments(changed);
+  res.status(200).json({ ok: true, sent });
+}
+
+async function handlePost(req, res) {
+  const body = req.body || {};
+  const a = body.action;
+  try {
+    switch (a) {
+      case 'save-companies': {
+        const list = (body.companies || []).slice(0, MAX_BATCH).filter(c => c && c.id && !c.demo);
+        await store.putCompanies(list);
+        return res.status(200).json({ ok: true, saved: list.length });
+      }
+      case 'delete-companies':
+        await store.deleteCompanies((body.ids || []).slice(0, MAX_BATCH));
+        return res.status(200).json({ ok: true });
+      case 'save-settings':
+        await store.setSettings(body.settings || {});
+        return res.status(200).json({ ok: true });
+      case 'save-enrollments': {
+        const list = (body.enrollments || []).slice(0, MAX_BATCH).filter(e => e && e.companyId);
+        await store.putEnrollments(list);
+        return res.status(200).json({ ok: true });
+      }
+      case 'delete-enrollments':
+        await store.deleteEnrollments((body.ids || []).slice(0, MAX_BATCH));
+        return res.status(200).json({ ok: true });
+      case 'suppress': {
+        const list = await store.getSuppressed();
+        const e = String(body.email || '').trim().toLowerCase();
+        if (e && !list.includes(e)) list.push(e);
+        await store.setSuppressed(list);
+        return res.status(200).json({ ok: true, suppressed: list });
+      }
+      case 'research': {
+        if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada');
+        if (!body.company || !body.company.name) return bad(res, 400, 'Falta la empresa');
+        const r = await ai.research(body.company);
+        await store.appendLog({ tipo: 'investigacion', companyId: body.company.id, empresa: body.company.name });
+        return res.status(200).json({ research: r });
+      }
+      case 'discover': {
+        if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada');
+        const r = await ai.discover(body);
+        await store.appendLog({ tipo: 'descubrimiento', detalle: [body.sector, body.provincia].filter(Boolean).join(' · ') });
+        return res.status(200).json(r);
+      }
+      case 'find-contacts': {
+        const cfg = contacts.configured();
+        if (!cfg.hunter && !cfg.apollo) return bad(res, 503, 'Configura HUNTER_API_KEY y/o APOLLO_API_KEY');
+        return res.status(200).json(await contacts.findContacts(body.company || {}));
+      }
+      case 'verify-email':
+        return res.status(200).json(await contacts.hunterVerify(String(body.email || '')));
+      case 'personalize': {
+        if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada');
+        return res.status(200).json(await ai.personalize(body));
+      }
+      case 'send-email': {
+        const to = String(body.to || '').trim();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return bad(res, 400, 'Email no válido');
+        const suppressed = (await store.getSuppressed()).map(e => e.toLowerCase());
+        if (suppressed.includes(to.toLowerCase())) return bad(res, 409, 'Este contacto pidió no recibir más comunicaciones');
+        const r = await mail.send({ to, subject: String(body.subject || '').slice(0, 200), text: String(body.text || '').slice(0, 10000) });
+        await store.appendLog({ tipo: 'email', companyId: body.companyId, to, asunto: body.subject, auto: false });
+        return res.status(200).json({ ok: true, id: r.id });
+      }
+      default:
+        return bad(res, 400, 'Acción desconocida');
+    }
+  } catch (err) {
+    console.error('[argos]', a, err);
+    return bad(res, 502, err.message || 'Error');
+  }
+}
+
+module.exports = async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  const action = (req.query && req.query.action) || '';
+  if (req.method === 'GET' && action === 'tick') return tick(req, res);
+  const session = getSessionSafe(req);
+  if (req.method === 'GET' && action === 'status') {
+    return res.status(200).json({
+      authed: !!session,
+      email: session ? session.email : null,
+      connectors: session ? {
+        kv: store.available(), anthropic: ai.configured(), model: ai.MODEL,
+        ...contacts.configured(), resend: mail.configured()
+      } : null
+    });
+  }
+  if (!session) return bad(res, 401, 'No autenticado');
+  if (req.method === 'GET' && action === 'data') {
+    const [companies, enrollments, settings, suppressed, log] = await Promise.all([
+      store.listCompanies(), store.listEnrollments(), store.getSettings(), store.getSuppressed(), store.getLog()
+    ]);
+    return res.status(200).json({ companies, enrollments, settings, suppressed, log: log.slice(0, 100) });
+  }
+  if (req.method === 'POST') return handlePost(req, res);
+  return bad(res, 405, 'Método no permitido');
+};
+
+function getSessionSafe(req) {
+  try { return getSession(req); } catch { return null; }
+}

@@ -1,0 +1,1459 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Argos — Radar de PyMEs · DBCG</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="/vendor/react-18.3.1.production.min.js"></script>
+<script src="/vendor/react-dom-18.3.1.production.min.js"></script>
+<script src="/vendor/babel-standalone-7.23.5.min.js"></script>
+<script src="/argos/scoring.js"></script>
+<script src="/argos/catalog.js"></script>
+<style>
+:root{
+  --bg:#f5f6fb;--surface:#fff;--text:#14152b;--muted:#5b6178;--faint:#9aa0b9;
+  --accent:#4b40d8;--accent-600:#4335c6;--accent-50:#f6f5ff;--accent-100:#f1efff;--accent-200:#e2ddff;
+  --line:#e7e9f2;--line-2:#eceef6;--neutral-100:#f7f8fc;
+  --good:#1f7a4d;--good-bg:#e7f6ee;--warn:#9a5b00;--warn-bg:#fff4e0;--bad:#b42318;--bad-bg:#fdecea;
+  --r-sm:8px;--r-md:12px;--r-lg:16px;
+  --sh-sm:0 1px 2px rgba(20,21,43,.05);--sh-md:0 4px 16px rgba(20,21,43,.07);--sh-lg:0 18px 48px rgba(20,21,43,.14);
+  --font:"Plus Jakarta Sans",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:var(--font);font-size:14px;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4{margin:0;letter-spacing:-.01em}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+button{font-family:inherit;cursor:pointer}
+input,select,textarea{font-family:inherit;font-size:14px}
+.app{display:grid;grid-template-columns:232px 1fr;height:100vh}
+.side{background:#14152b;color:#d6d8ea;display:flex;flex-direction:column;padding:18px 12px;gap:4px;overflow:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 10px 18px}
+.brand-mark{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#6f5fe8,#d1345b);display:grid;place-items:center;color:#fff;font-weight:800}
+.brand b{color:#fff;font-size:16px;display:block}.brand span{font-size:11.5px;color:#9aa0c9}
+.nav{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;color:#c9cbe0;background:none;border:0;text-align:left;font-size:13.5px;font-weight:600}
+.nav:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav.on{background:rgba(111,95,232,.28);color:#fff}
+.nav .ico{width:18px;text-align:center;opacity:.9}
+.nav .cnt{margin-left:auto;font-size:11px;background:rgba(255,255,255,.12);padding:1px 7px;border-radius:99px}
+.side-foot{margin-top:auto;font-size:11.5px;color:#9aa0c9;padding:10px;border-top:1px solid rgba(255,255,255,.08)}
+.main{overflow:auto;display:flex;flex-direction:column;min-width:0}
+.top{display:flex;align-items:center;gap:12px;padding:16px 26px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.85);backdrop-filter:blur(8px);position:sticky;top:0;z-index:5}
+.top h1{font-size:19px}.top .sub{color:var(--muted);font-size:12.5px}
+.top .grow{flex:1}
+.content{padding:22px 26px 40px;display:flex;flex-direction:column;gap:18px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-sm)}
+.card-h{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line-2)}
+.card-h h3{font-size:14.5px}.card-h .hint{color:var(--muted);font-size:12px}
+.card-b{padding:16px 18px}
+.grid{display:grid;gap:18px}
+.g-atlas{grid-template-columns:260px minmax(0,1fr) 340px}
+.g-2{grid-template-columns:1fr 1fr}.g-3{grid-template-columns:repeat(3,1fr)}.g-4{grid-template-columns:repeat(4,1fr)}
+@media (max-width:1280px){.g-atlas{grid-template-columns:240px 1fr}.g-atlas>.col-r{grid-column:1/-1}}
+@media (max-width:900px){.app{grid-template-columns:1fr}.side{display:none}.g-atlas,.g-2,.g-3,.g-4{grid-template-columns:1fr}}
+.btn{display:inline-flex;align-items:center;gap:7px;border-radius:9px;padding:8px 14px;font-weight:600;font-size:13px;border:1px solid transparent;white-space:nowrap}
+.btn-p{background:var(--accent);color:#fff}.btn-p:hover{background:var(--accent-600)}
+.btn-s{background:#fff;border-color:var(--line);color:var(--text)}.btn-s:hover{border-color:#c6bdfb}
+.btn-g{background:none;color:var(--accent);padding:6px 8px}
+.btn-sm{padding:5px 10px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.input,.select,textarea.input{width:100%;border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:#fff;color:var(--text)}
+.input:focus,.select:focus{outline:2px solid var(--accent-200);border-color:var(--accent)}
+textarea.input{resize:vertical;min-height:90px;line-height:1.5}
+label.lbl{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:0 0 5px}
+.field{margin-bottom:12px}
+.row{display:flex;gap:8px;align-items:center}.wrap{flex-wrap:wrap}
+.muted{color:var(--muted)}.faint{color:var(--faint)}.small{font-size:12px}.xs{font-size:11px}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;border-radius:99px;padding:2px 8px;background:var(--line-2);color:var(--muted);white-space:nowrap}
+.tag.acc{background:var(--accent-100);color:var(--accent-600)}
+.tag.good{background:var(--good-bg);color:var(--good)}.tag.warn{background:var(--warn-bg);color:var(--warn)}.tag.bad{background:var(--bad-bg);color:var(--bad)}
+.tier{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:7px;font-weight:800;font-size:12px}
+.tier-A{background:#2a2278;color:#fff}.tier-B{background:#9b8ff4;color:#14152b}.tier-C{background:#e2ddff;color:#3a2ea8}.tier-x{background:var(--line-2);color:var(--faint)}
+.kpi{padding:14px 16px}.kpi .v{font-size:24px;font-weight:800;letter-spacing:-.02em}.kpi .l{font-size:12px;color:var(--muted);margin-top:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:4px 10px;font-size:12px;font-weight:600;color:var(--muted)}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.table{width:100%;border-collapse:collapse;font-size:13px}
+.table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--faint);font-weight:700;padding:9px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;cursor:pointer;user-select:none}
+.table td{padding:9px 10px;border-bottom:1px solid var(--line-2);vertical-align:middle}
+.table tr.click:hover td{background:var(--accent-50);cursor:pointer}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:4px;background:var(--line-2);overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:4px;background:var(--accent)}
+.hbar{display:grid;grid-template-columns:150px 1fr 44px;gap:10px;align-items:center;padding:5px 0;font-size:12.5px;border-radius:6px}
+.hbar:hover{background:var(--neutral-100)}
+.hbar .track{height:14px;background:var(--neutral-100);border-radius:0 4px 4px 0}
+.hbar .fill{height:100%;background:#6f5fe8;border-radius:0 4px 4px 0}
+.map-wrap{position:relative}
+.map-wrap svg{width:100%;height:auto;display:block}
+.prov{stroke:#fff;stroke-width:.8;transition:opacity .12s}
+.prov:hover{stroke:#14152b;stroke-width:1.6}
+.prov.sel{stroke:#d1345b;stroke-width:2.2}
+.tooltip{position:absolute;pointer-events:none;background:#14152b;color:#fff;padding:9px 11px;border-radius:9px;font-size:12px;box-shadow:var(--sh-lg);min-width:170px;z-index:3}
+.tooltip b{display:block;font-size:13px;margin-bottom:3px}
+.legend{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--muted)}
+.legend i{display:inline-block;width:26px;height:10px}
+.drawer-bg{position:fixed;inset:0;background:rgba(20,21,43,.35);z-index:20;display:flex;justify-content:flex-end}
+.drawer{width:min(760px,100%);height:100%;background:var(--bg);overflow:auto;box-shadow:var(--sh-lg);display:flex;flex-direction:column}
+.drawer-h{background:#fff;padding:18px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
+.tabs{display:flex;gap:2px;margin-top:14px}
+.tab{background:none;border:0;padding:8px 12px;border-radius:8px;font-weight:600;color:var(--muted);font-size:13px}
+.tab.on{background:var(--accent-100);color:var(--accent-600)}
+.modal-bg{position:fixed;inset:0;background:rgba(20,21,43,.45);z-index:30;display:grid;place-items:center;padding:20px}
+.modal{background:#fff;border-radius:var(--r-lg);width:min(560px,100%);max-height:90vh;overflow:auto;box-shadow:var(--sh-lg)}
+.banner{border-radius:var(--r-md);padding:11px 14px;font-size:12.5px;line-height:1.5;display:flex;gap:10px}
+.banner.info{background:var(--accent-50);border:1px solid var(--accent-200);color:#2a2278}
+.banner.warn{background:var(--warn-bg);border:1px solid #f5d9a8;color:#6b4100}
+.kanban{display:grid;grid-template-columns:repeat(8,minmax(200px,1fr));gap:12px;overflow:auto;padding-bottom:8px}
+.col{background:var(--neutral-100);border:1px solid var(--line);border-radius:var(--r-md);min-height:300px;display:flex;flex-direction:column}
+.col.over{outline:2px dashed var(--accent)}
+.col-h{padding:10px 12px;font-weight:700;font-size:12.5px;display:flex;justify-content:space-between;border-bottom:1px solid var(--line)}
+.kcard{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin:8px 8px 0;font-size:12.5px;cursor:grab;box-shadow:var(--sh-sm)}
+.kcard:hover{border-color:#c6bdfb}
+.step{display:grid;grid-template-columns:28px 1fr auto;gap:10px;padding:10px 0;border-bottom:1px solid var(--line-2);align-items:start}
+.step .dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--line-2);color:var(--muted)}
+.step .dot.done{background:var(--good-bg);color:var(--good)}
+.step .dot.due{background:var(--accent);color:#fff}
+pre.msg{white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.55;background:var(--neutral-100);border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0 0;max-height:320px;overflow:auto}
+.empty{padding:30px;text-align:center;color:var(--muted)}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#14152b;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:50;box-shadow:var(--sh-lg)}
+.score-big{font-size:34px;font-weight:800;letter-spacing:-.03em}
+.src{font-size:11.5px;color:var(--muted);word-break:break-all}
+.sl{display:grid;grid-template-columns:1fr 90px;gap:10px;align-items:center}
+input[type=range]{accent-color:var(--accent);width:100%}
+.demo-badge{font-size:10px;font-weight:800;letter-spacing:.06em;background:#fff4e0;color:#9a5b00;border-radius:5px;padding:1px 5px;margin-left:6px;vertical-align:middle}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useMemo, useRef, useCallback } = React;
+const S = window.ArgosScoring, C = window.ArgosCatalog;
+const LS_KEY = 'argos:v1';
+const YEAR = new Date().getFullYear();
+
+// ---------- utilidades ----------
+const fmtM = v => v == null ? '—' : (v / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + ' M€';
+const fmtN = v => v == null ? '—' : Number(v).toLocaleString('es-ES');
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+const shortName = n => String(n || '').replace(/,?\s*(S\.?L\.?U?\.?|S\.?A\.?U?\.?|S\.?L\.?L\.?|SOCIEDAD LIMITADA|SOCIEDAD ANONIMA)\s*$/i, '').trim();
+const uid = () => Math.random().toString(36).slice(2, 10);
+const SECTOR = Object.fromEntries(C.SECTORS.map(s => [s.id, s]));
+const SERVICE = Object.fromEntries(C.SERVICES.map(s => [s.id, s]));
+const STAGE = Object.fromEntries(C.STAGES.map(s => [s.id, s]));
+const SEQ = ['#f1efff', '#c6bdfb', '#9b8ff4', '#6f5fe8', '#4335c6', '#2a2278'];
+
+function addBusinessDays(date, n) {
+  const d = new Date(date); let added = 0;
+  while (added < n) { d.setDate(d.getDate() + 1); if (d.getDay() !== 0 && d.getDay() !== 6) added++; }
+  return d;
+}
+const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+
+async function api(path, body) {
+  const r = await fetch('/api/argos' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' } : { credentials: 'same-origin' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+
+function cnaeToSector(code) {
+  const n = parseInt(String(code || '').replace(/\D/g, '').slice(0, 2), 10);
+  if (isNaN(n)) return null;
+  if (n <= 3 || n === 10 || n === 11 || n === 12) return 'agro';
+  if (n === 21) return 'sanidad';
+  if (n >= 13 && n <= 33) return 'industria';
+  if (n >= 35 && n <= 39) return 'energia';
+  if (n >= 41 && n <= 43) return 'construccion';
+  if (n === 46) return 'mayorista';
+  if (n === 45 || n === 47) return 'minorista';
+  if (n >= 49 && n <= 53) return 'logistica';
+  if (n === 55 || n === 56 || n === 79) return 'hosteleria';
+  if (n >= 58 && n <= 63) return 'tic';
+  if (n >= 69 && n <= 75) return 'profesionales';
+  if (n >= 86 && n <= 88) return 'sanidad';
+  return 'servicios_empresa';
+}
+
+// ---------- CSV ----------
+function parseCSV(text) {
+  const first = text.split(/\r?\n/)[0] || '';
+  const sep = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : (first.includes('\t') ? '\t' : ',');
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === sep) { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => c.trim()));
+}
+const FIELD_ALIASES = {
+  name: ['nombre', 'razon social', 'empresa', 'name', 'denominacion', 'company'],
+  cif: ['cif', 'nif', 'codigo nif', 'tax id'],
+  provincia: ['provincia', 'province', 'prov'],
+  municipio: ['municipio', 'localidad', 'ciudad', 'poblacion', 'city'],
+  cnae: ['cnae', 'codigo cnae', 'cnae 2009', 'nace', 'actividad cnae'],
+  sector: ['sector'],
+  fundacion: ['fundacion', 'ano constitucion', 'año constitucion', 'fecha constitucion', 'constitucion', 'founded', 'fecha de constitucion'],
+  ventas: ['ventas', 'ingresos', 'ingresos de explotacion', 'importe neto cifra de negocios', 'cifra de negocios', 'facturacion', 'revenue', 'ventas ultimo ano'],
+  empleados: ['empleados', 'numero empleados', 'n empleados', 'plantilla', 'employees', 'trabajadores'],
+  web: ['web', 'sitio web', 'website', 'url', 'direccion web'],
+  telefono: ['telefono', 'tel', 'phone', 'numero de telefono'],
+  emailGenerico: ['email', 'correo', 'e-mail', 'mail'],
+  contacto: ['contacto', 'administrador', 'directivo', 'decisor'],
+  cargo: ['cargo', 'puesto']
+};
+function guessMapping(headers) {
+  const m = {};
+  headers.forEach((h, i) => {
+    const n = norm(h).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+    for (const [f, al] of Object.entries(FIELD_ALIASES)) {
+      if (m[f] != null) continue;
+      if (al.some(a => n === a || n.startsWith(a + ' ') || n.includes(a))) { m[f] = i; break; }
+    }
+  });
+  return m;
+}
+function parseNumber(s) {
+  if (s == null) return null;
+  let t = String(s).replace(/[€\s]/g, '');
+  if (!t) return null;
+  if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.'); else t = t.replace(/[.,](?=\d{3}\b)/g, '').replace(',', '.');
+  const v = parseFloat(t); return isNaN(v) ? null : v;
+}
+function parseYear(s) {
+  const m = String(s || '').match(/(18|19|20)\d{2}/); return m ? Number(m[0]) : null;
+}
+
+// ---------- estado persistido ----------
+function defaultState() {
+  return {
+    config: S.mergeConfig(null),
+    templates: JSON.parse(JSON.stringify(C.TEMPLATES)),
+    channelTemplates: JSON.parse(JSON.stringify(C.CHANNEL_TEMPLATES)),
+    sender: { nombre: 'Constantino de Zabala', firma: 'Constantino de Zabala\nSocio Director · DBCG — Digital Business Consulting Group\nwww.dbcg.es', baja: 'Si prefiere no recibir más mensajes, responda «BAJA» y no volveremos a escribirle.', requireApproval: true },
+    companies: [], overrides: {}, enrollments: {}, suppressed: [], showDemo: true
+  };
+}
+function loadState() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+    if (!raw) return defaultState();
+    const d = defaultState();
+    return { ...d, ...raw, config: S.mergeConfig(raw.config), sender: { ...d.sender, ...(raw.sender || {}) } };
+  } catch { return defaultState(); }
+}
+
+// ---------- App ----------
+function App() {
+  const [st, setSt] = useState(loadState);
+  const [view, setView] = useState('atlas');
+  const [openId, setOpenId] = useState(null);
+  const [server, setServer] = useState({ authed: false, connectors: null, checked: false });
+  const [toast, setToast] = useState(null);
+  const [filters, setFilters] = useState({ sectores: [], ccaa: '', provincia: '', tiers: [], soloElegibles: true, sucesion: '', canal: '', q: '', etapa: '' });
+  const [geo, setGeo] = useState(null);
+  const syncReady = useRef(false);
+
+  const notify = useCallback(m => { setToast(m); setTimeout(() => setToast(null), 3200); }, []);
+  const update = useCallback(fn => setSt(s => { const n = typeof fn === 'function' ? fn(s) : { ...s, ...fn }; return n; }), []);
+
+  useEffect(() => { fetch('/argos/data/provinces.json').then(r => r.json()).then(setGeo); }, []);
+  useEffect(() => { localStorage.setItem(LS_KEY, JSON.stringify(st)); }, [st]);
+
+  // Conexión con el servidor (opcional): sesión del asesor + datos en KV.
+  const refreshServer = useCallback(async () => {
+    try {
+      const s = await api('?action=status');
+      setServer({ ...s, checked: true });
+      if (s.authed) {
+        const d = await api('?action=data');
+        update(prev => {
+          const n = { ...prev };
+          if (d.companies && d.companies.length) {
+            const byId = Object.fromEntries(prev.companies.map(c => [c.id, c]));
+            d.companies.forEach(c => { byId[c.id] = c; });
+            n.companies = Object.values(byId);
+          }
+          if (d.settings) {
+            if (d.settings.config) n.config = S.mergeConfig(d.settings.config);
+            if (d.settings.templates) n.templates = d.settings.templates;
+            if (d.settings.channelTemplates) n.channelTemplates = d.settings.channelTemplates;
+            if (d.settings.sender) n.sender = { ...prev.sender, ...d.settings.sender };
+          }
+          if (d.enrollments && d.enrollments.length) n.enrollments = { ...prev.enrollments, ...Object.fromEntries(d.enrollments.map(e => [e.companyId, e])) };
+          if (d.suppressed) n.suppressed = d.suppressed;
+          return n;
+        });
+        syncReady.current = true;
+      }
+    } catch { setServer(s => ({ ...s, checked: true })); }
+  }, [update]);
+  useEffect(() => { refreshServer(); }, [refreshServer]);
+
+  // Sincronización diferida al servidor (sólo con sesión).
+  const pending = useRef(null);
+  useEffect(() => {
+    if (!server.authed || !syncReady.current) return;
+    clearTimeout(pending.current);
+    pending.current = setTimeout(() => {
+      api('', { action: 'save-settings', settings: { config: st.config, templates: st.templates, channelTemplates: st.channelTemplates, sender: st.sender } }).catch(() => {});
+      api('', { action: 'save-companies', companies: st.companies }).catch(() => {});
+      const ens = Object.values(st.enrollments).filter(e => !String(e.companyId).startsWith('demo-'));
+      api('', { action: 'save-enrollments', enrollments: ens }).catch(() => {});
+    }, 1500);
+  }, [st.config, st.templates, st.channelTemplates, st.sender, st.companies, st.enrollments, server.authed]);
+
+  const provById = useMemo(() => geo ? Object.fromEntries(geo.provinces.map(p => [p.id, p])) : {}, [geo]);
+  const provByName = useMemo(() => {
+    const m = {}; if (geo) geo.provinces.forEach(p => { m[norm(p.name)] = p.id; });
+    Object.assign(m, { 'alicante': '03', 'alacant': '03', 'castellon': '12', 'castello': '12', 'valencia': '46', 'vizcaya': '48', 'bizkaia': '48', 'guipuzcoa': '20', 'gipuzkoa': '20', 'alava': '01', 'araba': '01', 'la coruna': '15', 'coruna': '15', 'a coruna': '15', 'baleares': '07', 'islas baleares': '07', 'illes balears': '07', 'gerona': '17', 'lerida': '25', 'orense': '32', 'tenerife': '38', 'santa cruz de tenerife': '38', 'las palmas': '35', 'palmas': '35', 'rioja': '26', 'la rioja': '26', 'asturias': '33', 'navarra': '31', 'murcia': '30', 'madrid': '28', 'cantabria': '39' });
+    return m;
+  }, [geo]);
+
+  const demo = useMemo(() => geo ? C.generateDemo(geo.provinces.map(p => p.id), 900) : [], [geo]);
+
+  // Empresas enriquecidas con scoring, nombres y plan de contacto.
+  const companies = useMemo(() => {
+    const base = [...(st.showDemo ? demo.map(c => ({ ...c, ...(st.overrides[c.id] || {}) })) : []), ...st.companies];
+    return base.map(c => {
+      const p = provById[c.provincia] || {};
+      const sc = S.scoreCompany(c, st.config);
+      const servicio = (c.research && c.research.servicioSugerido) || C.suggestService(c);
+      return { ...c, provinciaNombre: p.name || c.provinciaNombre || '—', ccaa: p.ccaa || '—', sectorNombre: (SECTOR[c.sector] || {}).label || 'Sin clasificar', antiguedad: S.antiguedadDe(c), sc, plan: S.contactPlan(c), servicio, stage: (c.pipeline && c.pipeline.stage) || (st.enrollments[c.id] ? 'contactada' : (c.research ? 'investigada' : 'identificada')) };
+    });
+  }, [demo, st.companies, st.overrides, st.config, st.showDemo, st.enrollments, provById]);
+
+  const filtered = useMemo(() => companies.filter(c => {
+    const f = filters;
+    if (f.soloElegibles && !c.sc.eligible) return false;
+    if (f.sectores.length && !f.sectores.includes(c.sector)) return false;
+    if (f.ccaa && c.ccaa !== f.ccaa) return false;
+    if (f.provincia && c.provincia !== f.provincia) return false;
+    if (f.tiers.length && !f.tiers.includes(c.sc.tier)) return false;
+    if (f.sucesion && (c.signals || {}).sucesion !== f.sucesion) return false;
+    if (f.canal && c.plan.canal !== f.canal) return false;
+    if (f.etapa && c.stage !== f.etapa) return false;
+    if (f.q && !norm(c.name + ' ' + c.provinciaNombre + ' ' + c.sectorNombre).includes(norm(f.q))) return false;
+    return true;
+  }), [companies, filters]);
+
+  // Mutaciones sobre una empresa: demo -> overrides locales; reales -> lista.
+  const patchCompany = useCallback((id, patch) => update(s => {
+    if (String(id).startsWith('demo-')) {
+      const cur = s.overrides[id] || {};
+      return { ...s, overrides: { ...s.overrides, [id]: { ...cur, ...(typeof patch === 'function' ? patch({ ...demo.find(d => d.id === id), ...cur }) : patch) } } };
+    }
+    return { ...s, companies: s.companies.map(c => c.id === id ? { ...c, ...(typeof patch === 'function' ? patch(c) : patch) } : c) };
+  }), [update, demo]);
+
+  const setStage = useCallback((id, stage) => patchCompany(id, c => ({ pipeline: { ...(c.pipeline || {}), stage, updatedAt: new Date().toISOString() } })), [patchCompany]);
+
+  const open = openId ? companies.find(c => c.id === openId) : null;
+  const ctx = { st, update, companies, filtered, filters, setFilters, geo, provById, provByName, server, refreshServer, notify, setOpenId, patchCompany, setStage, setView };
+
+  const dueCount = Object.values(st.enrollments).reduce((n, e) => n + (e.paused || e.replied ? 0 : (e.steps || []).filter(s => (s.status === 'pendiente' || s.status === 'aprobado') && new Date(s.due) <= new Date()).length), 0);
+  const NAV = [
+    ['atlas', '◎', 'Atlas de mercado'],
+    ['ranking', '▤', 'Priorización', filtered.length],
+    ['contactos', '☏', 'Decisores y contacto'],
+    ['secuencias', '✉', 'Secuencias', dueCount || null],
+    ['pipeline', '▥', 'Pipeline'],
+    ['criterios', '⚖', 'Criterios y scoring'],
+    ['fuentes', '⚙', 'Fuentes y ajustes']
+  ];
+  const TITLES = {
+    atlas: ['Atlas de mercado', 'Concentración de PyMEs objetivo por provincia, sector y señales'],
+    ranking: ['Priorización', 'Empresas ordenadas por scoring con los criterios vigentes'],
+    contactos: ['Decisores y contacto', 'Quién decide en cada empresa y por qué canal llegar'],
+    secuencias: ['Secuencias comerciales', 'Tareas de hoy, cadencias activas y plantillas personalizables'],
+    pipeline: ['Pipeline', 'De empresa identificada a reunión y propuesta'],
+    criterios: ['Criterios y scoring', 'Selección de empresas y pesos de priorización (modificables)'],
+    fuentes: ['Fuentes y ajustes', 'Datos reales, conectores, remitente y cumplimiento']
+  };
+
+  if (!geo) return <div className="empty" style={{ paddingTop: 120 }}><span className="spin" /> Cargando Argos…</div>;
+  return (
+    <div className="app">
+      <aside className="side">
+        <div className="brand"><div className="brand-mark">A</div><div><b>Argos</b><span>Radar de PyMEs · DBCG</span></div></div>
+        {NAV.map(([id, ico, label, cnt]) => (
+          <button key={id} className={'nav' + (view === id ? ' on' : '')} onClick={() => setView(id)}>
+            <span className="ico">{ico}</span>{label}{cnt ? <span className="cnt">{fmtN(cnt)}</span> : null}
+          </button>
+        ))}
+        <div className="side-foot">
+          {server.authed ? <>● Conectado como<br /><b style={{ color: '#fff' }}>{server.email}</b></> : <>○ Modo local (sin servidor)<br /><a style={{ color: '#c6bdfb' }} href="#" onClick={e => { e.preventDefault(); setView('fuentes'); }}>Conectar</a></>}
+          <div style={{ marginTop: 8 }}>{st.showDemo ? 'Datos demo visibles' : 'Sólo datos reales'} · {st.companies.length} reales</div>
+        </div>
+      </aside>
+      <main className="main">
+        <div className="top">
+          <div><h1>{TITLES[view][0]}</h1><div className="sub">{TITLES[view][1]}</div></div>
+          <div className="grow" />
+          {st.showDemo && <span className="tag warn" title="Los registros DEMO son sintéticos. Importa datos reales en Fuentes y ajustes.">Incluye datos DEMO sintéticos</span>}
+          <input className="input" style={{ width: 230 }} placeholder="Buscar empresa, provincia…" value={filters.q} onChange={e => setFilters({ ...filters, q: e.target.value })} />
+        </div>
+        <div className="content">
+          {view === 'atlas' && <AtlasView ctx={ctx} />}
+          {view === 'ranking' && <RankingView ctx={ctx} />}
+          {view === 'contactos' && <ContactsView ctx={ctx} />}
+          {view === 'secuencias' && <SequencesView ctx={ctx} />}
+          {view === 'pipeline' && <PipelineView ctx={ctx} />}
+          {view === 'criterios' && <CriteriaView ctx={ctx} />}
+          {view === 'fuentes' && <SourcesView ctx={ctx} />}
+        </div>
+      </main>
+      {open && <CompanyDrawer ctx={ctx} c={open} onClose={() => setOpenId(null)} />}
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+// ---------- Filtros ----------
+function FilterPanel({ ctx, compact }) {
+  const { filters: f, setFilters, geo } = ctx;
+  const set = p => setFilters({ ...f, ...p });
+  const ccaas = [...new Set(geo.provinces.map(p => p.ccaa))].sort();
+  const provs = geo.provinces.filter(p => !f.ccaa || p.ccaa === f.ccaa).sort((a, b) => a.name.localeCompare(b.name));
+  const toggle = (k, v) => set({ [k]: f[k].includes(v) ? f[k].filter(x => x !== v) : [...f[k], v] });
+  return (
+    <div className="card">
+      <div className="card-h"><h3>Filtros</h3><div className="grow" style={{ flex: 1 }} /><button className="btn btn-g btn-sm" onClick={() => setFilters({ sectores: [], ccaa: '', provincia: '', tiers: [], soloElegibles: true, sucesion: '', canal: '', q: '', etapa: '' })}>Limpiar</button></div>
+      <div className="card-b">
+        <label className="row small" style={{ marginBottom: 12, fontWeight: 600 }}><input type="checkbox" checked={f.soloElegibles} onChange={e => set({ soloElegibles: e.target.checked })} /> Sólo empresas que cumplen los criterios</label>
+        <div className="field"><label className="lbl">Comunidad autónoma</label>
+          <select className="select" value={f.ccaa} onChange={e => set({ ccaa: e.target.value, provincia: '' })}><option value="">Toda España</option>{ccaas.map(x => <option key={x}>{x}</option>)}</select></div>
+        <div className="field"><label className="lbl">Provincia</label>
+          <select className="select" value={f.provincia} onChange={e => set({ provincia: e.target.value })}><option value="">Todas</option>{provs.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+        <div className="field"><label className="lbl">Prioridad (tier)</label>
+          <div className="chips">{['A', 'B', 'C'].map(t => <button key={t} className={'chip' + (f.tiers.includes(t) ? ' on' : '')} onClick={() => toggle('tiers', t)}>Tier {t}</button>)}</div></div>
+        <div className="field"><label className="lbl">Sucesión</label>
+          <select className="select" value={f.sucesion} onChange={e => set({ sucesion: e.target.value })}>
+            <option value="">Cualquiera</option><option value="sin_sucesor">Sin sucesión identificada</option><option value="en_curso">Relevo en curso</option><option value="resuelta">Resuelta</option><option value="desconocido">Desconocido</option></select></div>
+        <div className="field"><label className="lbl">Canal de contacto disponible</label>
+          <select className="select" value={f.canal} onChange={e => set({ canal: e.target.value })}>
+            <option value="">Cualquiera</option><option value="email">Email del decisor</option><option value="linkedin">LinkedIn del decisor</option><option value="telefono">Sólo teléfono / genérico</option><option value="investigar">Sin contacto</option></select></div>
+        {!compact && <div className="field"><label className="lbl">Sector</label>
+          <div className="chips">{C.SECTORS.map(s => <button key={s.id} className={'chip' + (f.sectores.includes(s.id) ? ' on' : '')} onClick={() => toggle('sectores', s.id)}>{s.label}</button>)}</div></div>}
+      </div>
+    </div>
+  );
+}
+
+// ---------- Atlas ----------
+function SpainMap({ geo, values, metric, selected, onSelect, fmt }) {
+  const [hover, setHover] = useState(null);
+  const wrap = useRef(null);
+  const max = Math.max(1, ...Object.values(values).map(v => v.value || 0));
+  const color = v => !v ? '#eceef6' : SEQ[Math.min(SEQ.length - 1, Math.floor((v / max) * (SEQ.length - 0.001)))];
+  const steps = SEQ.map((c, i) => ({ c, from: (max * i) / SEQ.length }));
+  return (
+    <div className="map-wrap" ref={wrap} onMouseLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${geo.width} ${geo.height}`} role="img" aria-label={'Mapa de España por provincia: ' + metric}>
+        <rect x={geo.canaryBox[0]} y={geo.canaryBox[1]} width={geo.canaryBox[2]} height={geo.canaryBox[3]} fill="none" stroke="#dfe2ee" strokeDasharray="4 4" rx="8" />
+        {geo.provinces.map(p => {
+          const v = values[p.id] || {};
+          return <path key={p.id} d={p.d} className={'prov' + (selected === p.id ? ' sel' : '')} fill={color(v.value)}
+            onMouseMove={e => { const r = wrap.current.getBoundingClientRect(); setHover({ p, v, x: e.clientX - r.left, y: e.clientY - r.top }); }}
+            onClick={() => onSelect(selected === p.id ? '' : p.id)} style={{ cursor: 'pointer' }} />;
+        })}
+        {geo.provinces.filter(p => (values[p.id] || {}).value >= max * 0.5).map(p => (
+          <text key={'t' + p.id} x={p.cx} y={p.cy} textAnchor="middle" fontSize="11" fontWeight="700" fill="#fff" pointerEvents="none">{values[p.id].count}</text>
+        ))}
+      </svg>
+      {hover && (
+        <div className="tooltip" style={{ left: Math.min(hover.x + 14, (wrap.current ? wrap.current.clientWidth : 600) - 200), top: hover.y + 14 }}>
+          <b>{hover.p.name}</b>
+          <div style={{ opacity: .75, marginBottom: 4 }}>{hover.p.ccaa}</div>
+          <div>Empresas: <b style={{ display: 'inline' }}>{fmtN(hover.v.count || 0)}</b></div>
+          <div>Tier A: {fmtN(hover.v.a || 0)} · Score medio: {hover.v.avg ? hover.v.avg.toFixed(1) : '—'}</div>
+          <div>Ventas agregadas: {fmtM(hover.v.ventas || 0)}</div>
+          <div>Sin sucesor: {fmtN(hover.v.sinSuc || 0)}</div>
+        </div>
+      )}
+      <div className="legend" style={{ marginTop: 6 }}>
+        <span>{metric}:</span>
+        <span className="row" style={{ gap: 0 }}><i style={{ background: '#eceef6', borderRadius: '3px 0 0 3px' }} />{SEQ.map((c, i) => <i key={i} style={{ background: c, borderRadius: i === SEQ.length - 1 ? '0 3px 3px 0' : 0 }} />)}</span>
+        <span>0 → {fmt(max)}</span>
+      </div>
+    </div>
+  );
+}
+
+function AtlasView({ ctx }) {
+  const { filtered, filters, setFilters, geo, setOpenId } = ctx;
+  const [metric, setMetric] = useState('count');
+  const agg = useMemo(() => {
+    const m = {};
+    filtered.forEach(c => {
+      const a = m[c.provincia] || (m[c.provincia] = { count: 0, a: 0, sum: 0, ventas: 0, sinSuc: 0 });
+      a.count++; a.sum += c.sc.score; a.ventas += c.ventas || 0;
+      if (c.sc.tier === 'A') a.a++;
+      if ((c.signals || {}).sucesion === 'sin_sucesor') a.sinSuc++;
+    });
+    Object.values(m).forEach(a => { a.avg = a.count ? a.sum / a.count : 0; });
+    const metricKey = { count: 'count', a: 'a', avg: 'avg', ventas: 'ventas', sinSuc: 'sinSuc' }[metric];
+    Object.values(m).forEach(a => { a.value = a[metricKey]; });
+    return m;
+  }, [filtered, metric]);
+  const METRICS = { count: ['Nº de empresas', fmtN], a: ['Empresas Tier A', fmtN], avg: ['Score medio', v => v.toFixed(0)], ventas: ['Ventas agregadas', fmtM], sinSuc: ['Sin sucesión identificada', fmtN] };
+  const total = filtered.length;
+  const tierA = filtered.filter(c => c.sc.tier === 'A').length;
+  const ventas = filtered.reduce((s, c) => s + (c.ventas || 0), 0);
+  const sinSuc = filtered.filter(c => (c.signals || {}).sucesion === 'sin_sucesor').length;
+  const conEmail = filtered.filter(c => c.plan.canal === 'email').length;
+  const bySector = C.SECTORS.map(s => ({ ...s, n: filtered.filter(c => c.sector === s.id).length })).sort((a, b) => b.n - a.n);
+  const maxSec = Math.max(1, ...bySector.map(s => s.n));
+  const byProv = Object.entries(agg).map(([id, a]) => ({ id, name: (ctx.provById[id] || {}).name, ccaa: (ctx.provById[id] || {}).ccaa, ...a })).sort((a, b) => b.count - a.count);
+  const sel = filters.provincia;
+  const selList = filtered.filter(c => !sel || c.provincia === sel).sort((a, b) => b.sc.score - a.sc.score).slice(0, 8);
+  return (
+    <>
+      <div className="grid g-4">
+        <div className="card kpi"><div className="v">{fmtN(total)}</div><div className="l">Empresas objetivo con los filtros actuales</div></div>
+        <div className="card kpi"><div className="v">{fmtN(tierA)}</div><div className="l">Tier A (score ≥ {ctx.st.config.tiers.A})</div></div>
+        <div className="card kpi"><div className="v">{total ? Math.round(sinSuc / total * 100) : 0}%</div><div className="l">Sin sucesión identificada ({fmtN(sinSuc)})</div></div>
+        <div className="card kpi"><div className="v">{total ? Math.round(conEmail / total * 100) : 0}%</div><div className="l">Con email del decisor · {fmtM(ventas)} en ventas</div></div>
+      </div>
+      <div className="grid g-atlas">
+        <FilterPanel ctx={ctx} compact />
+        <div className="card">
+          <div className="card-h"><h3>Concentración geográfica</h3><span className="hint">Clic en una provincia para filtrar</span><div style={{ flex: 1 }} />
+            <select className="select" style={{ width: 210 }} value={metric} onChange={e => setMetric(e.target.value)}>{Object.entries(METRICS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select></div>
+          <div className="card-b"><SpainMap geo={geo} values={agg} metric={METRICS[metric][0]} fmt={METRICS[metric][1]} selected={sel} onSelect={id => setFilters({ ...filters, provincia: id })} /></div>
+        </div>
+        <div className="col-r grid" style={{ alignContent: 'start' }}>
+          <div className="card">
+            <div className="card-h"><h3>{sel ? 'Top en ' + ctx.provById[sel].name : 'Top empresas'}</h3><div style={{ flex: 1 }} />{sel && <button className="btn btn-g btn-sm" onClick={() => setFilters({ ...filters, provincia: '' })}>Ver toda España</button>}</div>
+            <div className="card-b" style={{ padding: '6px 12px' }}>
+              {selList.length === 0 && <div className="empty">Sin empresas con estos filtros</div>}
+              {selList.map(c => (
+                <div key={c.id} className="row" style={{ padding: '8px 4px', borderBottom: '1px solid var(--line-2)', cursor: 'pointer' }} onClick={() => setOpenId(c.id)}>
+                  <span className={'tier tier-' + (c.sc.tier || 'x')}>{c.sc.tier || '–'}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}{c.demo && <span className="demo-badge">DEMO</span>}</div>
+                    <div className="xs muted">{c.sectorNombre} · {c.provinciaNombre} · {fmtM(c.ventas)} · {c.empleados} emp.</div></div>
+                  <b>{c.sc.score.toFixed(0)}</b>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="grid g-2">
+        <div className="card">
+          <div className="card-h"><h3>Distribución por sector</h3><span className="hint">Clic para filtrar</span></div>
+          <div className="card-b">
+            {bySector.map(s => (
+              <div key={s.id} className="hbar" style={{ cursor: 'pointer', fontWeight: filters.sectores.includes(s.id) ? 700 : 400 }} onClick={() => setFilters({ ...filters, sectores: filters.sectores.includes(s.id) ? filters.sectores.filter(x => x !== s.id) : [...filters.sectores, s.id] })} title={s.cnae}>
+                <span>{s.label}</span><div className="track"><div className="fill" style={{ width: (s.n / maxSec * 100) + '%' }} /></div><span className="num">{s.n}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="card">
+          <div className="card-h"><h3>Ranking por provincia</h3><span className="hint">Vista en tabla del mapa</span></div>
+          <div style={{ maxHeight: 420, overflow: 'auto' }}>
+            <table className="table">
+              <thead><tr><th>Provincia</th><th className="num">Empresas</th><th className="num">Tier A</th><th className="num">Score medio</th><th className="num">Sin sucesor</th></tr></thead>
+              <tbody>{byProv.map(p => (
+                <tr key={p.id} className="click" onClick={() => setFilters({ ...filters, provincia: p.id })}>
+                  <td><b>{p.name}</b> <span className="xs muted">{p.ccaa}</span></td><td className="num">{p.count}</td><td className="num">{p.a}</td><td className="num">{p.avg.toFixed(1)}</td><td className="num">{p.sinSuc}</td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ---------- Ranking ----------
+function exportCSV(rows) {
+  const cols = [['Empresa', c => c.name], ['CIF', c => c.cif], ['Sector', c => c.sectorNombre], ['Provincia', c => c.provinciaNombre], ['CCAA', c => c.ccaa], ['Fundación', c => c.fundacion], ['Ventas', c => c.ventas], ['Empleados', c => c.empleados], ['Score', c => c.sc.score], ['Tier', c => c.sc.tier], ['Sucesión', c => (c.signals || {}).sucesion], ['Canal', c => c.plan.label], ['Decisor', c => (c.plan.contacto || {}).nombre], ['Email', c => (c.plan.contacto || {}).email], ['Teléfono', c => c.telefono], ['Web', c => c.web], ['Servicio sugerido', c => SERVICE[c.servicio].label], ['Etapa', c => STAGE[c.stage].label], ['Demo', c => c.demo ? 'sí' : 'no']];
+  const esc = v => { const s = v == null ? '' : String(v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const csv = '\ufeff' + [cols.map(c => c[0]).join(';'), ...rows.map(r => cols.map(c => esc(c[1](r))).join(';'))].join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'argos-empresas.csv'; a.click();
+}
+
+function RankingView({ ctx }) {
+  const { filtered, setOpenId, update, st, notify } = ctx;
+  const [sort, setSort] = useState({ k: 'score', d: -1 });
+  const [selIds, setSelIds] = useState([]);
+  const [limit, setLimit] = useState(100);
+  const get = { score: c => c.sc.score, name: c => c.name, ventas: c => c.ventas, empleados: c => c.empleados, antig: c => c.antiguedad, prov: c => c.provinciaNombre, sector: c => c.sectorNombre };
+  const rows = [...filtered].sort((a, b) => { const x = get[sort.k](a), y = get[sort.k](b); return (x > y ? 1 : x < y ? -1 : 0) * sort.d; });
+  const th = (k, l, cls) => <th className={cls} onClick={() => setSort({ k, d: sort.k === k ? -sort.d : -1 })}>{l}{sort.k === k ? (sort.d < 0 ? ' ↓' : ' ↑') : ''}</th>;
+  const enrollSel = () => {
+    const list = rows.filter(r => selIds.includes(r.id));
+    let n = 0;
+    update(s => {
+      const en = { ...s.enrollments };
+      list.forEach(c => { if (!en[c.id]) { en[c.id] = buildEnrollment(c, s); n++; } });
+      return { ...s, enrollments: en };
+    });
+    setSelIds([]);
+    notify(list.length + ' empresas añadidas a secuencia');
+  };
+  return (
+    <div className="grid" style={{ gridTemplateColumns: '260px minmax(0,1fr)' }}>
+      <FilterPanel ctx={ctx} />
+      <div className="card">
+        <div className="card-h"><h3>{fmtN(rows.length)} empresas</h3><span className="hint">Pesos: ventas {st.config.criteria.ventas.peso} · trayectoria {st.config.criteria.antiguedad.peso} · empleados {st.config.criteria.empleados.peso}{st.config.signals.peso ? ' · señales ' + st.config.signals.peso : ''}</span>
+          <div style={{ flex: 1 }} />
+          {selIds.length > 0 && <button className="btn btn-p btn-sm" onClick={enrollSel}>Iniciar secuencia ({selIds.length})</button>}
+          <button className="btn btn-s btn-sm" onClick={() => exportCSV(rows)}>Exportar CSV</button></div>
+        <div style={{ overflow: 'auto', maxHeight: 'calc(100vh - 220px)' }}>
+          <table className="table">
+            <thead><tr><th style={{ width: 30 }}><input type="checkbox" checked={selIds.length > 0 && selIds.length === Math.min(limit, rows.length)} onChange={e => setSelIds(e.target.checked ? rows.slice(0, limit).map(r => r.id) : [])} /></th>
+              {th('score', 'Score', 'num')}<th>Tier</th>{th('name', 'Empresa')}{th('sector', 'Sector')}{th('prov', 'Provincia')}{th('ventas', 'Ventas', 'num')}{th('empleados', 'Empl.', 'num')}{th('antig', 'Años', 'num')}<th>Señales</th><th>Canal</th><th>Etapa</th></tr></thead>
+            <tbody>
+              {rows.slice(0, limit).map(c => (
+                <tr key={c.id} className="click" onClick={() => setOpenId(c.id)}>
+                  <td onClick={e => e.stopPropagation()}><input type="checkbox" checked={selIds.includes(c.id)} onChange={e => setSelIds(e.target.checked ? [...selIds, c.id] : selIds.filter(x => x !== c.id))} /></td>
+                  <td className="num"><b>{c.sc.score.toFixed(1)}</b></td>
+                  <td><span className={'tier tier-' + (c.sc.tier || 'x')}>{c.sc.tier || '–'}</span></td>
+                  <td style={{ maxWidth: 240 }}><b>{c.name}</b>{c.demo && <span className="demo-badge">DEMO</span>}{c.verificar && <span className="tag warn" style={{ marginLeft: 6 }}>por verificar</span>}</td>
+                  <td className="small">{c.sectorNombre}</td><td className="small">{c.provinciaNombre}</td>
+                  <td className="num">{fmtM(c.ventas)}</td><td className="num">{c.empleados ?? '—'}</td><td className="num">{c.antiguedad ?? '—'}</td>
+                  <td><SignalTags c={c} /></td>
+                  <td><ChannelTag plan={c.plan} /></td>
+                  <td className="small">{STAGE[c.stage].label}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {rows.length > limit && <div className="empty"><button className="btn btn-s" onClick={() => setLimit(limit + 200)}>Mostrar más ({rows.length - limit} restantes)</button></div>}
+          {rows.length === 0 && <div className="empty">Ninguna empresa cumple los filtros. Revisa los criterios o importa datos.</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SignalTags({ c }) {
+  const s = c.signals || {};
+  return <div className="row wrap" style={{ gap: 4 }}>
+    {s.sucesion === 'sin_sucesor' && <span className="tag bad">Sin sucesor</span>}
+    {s.sucesion === 'en_curso' && <span className="tag">Relevo en curso</span>}
+    {s.edadPropietario >= 60 && <span className="tag warn">Prop. {s.edadPropietario}+</span>}
+    {s.noticias && s.noticias.length > 0 && <span className="tag acc">Prensa</span>}
+  </div>;
+}
+function ChannelTag({ plan }) {
+  const cls = { email: 'good', linkedin: 'acc', telefono: 'warn', email_generico: 'warn', investigar: 'bad' }[plan.canal];
+  const l = { email: plan.confianza === 'baja' ? 'Email probable' : 'Email', linkedin: 'LinkedIn', telefono: 'Teléfono', email_generico: 'Genérico', investigar: 'Investigar' }[plan.canal];
+  return <span className={'tag ' + cls}>{l}</span>;
+}
+
+// ---------- Secuencias: construcción ----------
+function messageVars(c, contact, s, serviceId) {
+  const srv = SERVICE[serviceId || c.servicio] || SERVICE.diagnostico;
+  const sig = c.signals || {};
+  const empresa = shortName(c.name);
+  let gancho = c.research && c.research.gancho;
+  if (!gancho) {
+    if (sig.sucesion === 'sin_sucesor' || sig.edadPropietario >= 60) gancho = `Llevan ${c.antiguedad} años construyendo ${empresa}, y a esa altura muchas empresas familiares se preguntan cómo y cuándo preparar el relevo sin poner en riesgo lo conseguido.`;
+    else if (sig.noticias && sig.noticias.length) gancho = `He visto la noticia reciente sobre ${empresa} («${sig.noticias[0].titulo}») y me ha parecido un buen momento para escribirle.`;
+    else gancho = `Una empresa de ${c.antiguedad} años en ${c.provinciaNombre} con ${c.empleados} personas tiene mucho valor construido; nuestro trabajo es ayudar a protegerlo y hacerlo crecer.`;
+  }
+  const nombre = contact && contact.nombre ? contact.nombre.split(' ')[0] : '';
+  return {
+    nombre: nombre || 'equipo de ' + empresa, cargo: (contact && contact.cargo) || '', empresa, sector: (c.sectorNombre || '').toLowerCase(),
+    provincia: c.provinciaNombre, anios: c.antiguedad, empleados: c.empleados, gancho, servicio: srv.corto, beneficio: srv.beneficio,
+    remitente: s.sender.nombre, firma: s.sender.firma, baja: s.sender.baja
+  };
+}
+
+function buildEnrollment(c, s, opts = {}) {
+  const plan = c.plan;
+  const contact = opts.contact || plan.contacto;
+  const serviceId = opts.service || c.servicio;
+  const vars = messageVars(c, contact, s, serviceId);
+  // Si hoy es fin de semana, la cadencia empieza el lunes.
+  let start = today0();
+  while (start.getDay() === 0 || start.getDay() === 6) start.setDate(start.getDate() + 1);
+  const R = t => S.renderTemplate(t, vars);
+  let steps = [];
+  const canal = opts.canal || plan.canal;
+  if (canal === 'email' && contact && contact.email) {
+    steps = s.templates.map(t => ({ id: uid(), paso: t.paso, canal: 'email', templateId: t.id, nombre: t.nombre, asunto: R(t.asunto), cuerpo: R(t.cuerpo), due: addBusinessDays(start, t.dia).toISOString(), status: 'pendiente' }));
+    if (contact.linkedin) steps.splice(1, 0, { id: uid(), paso: 1.5, canal: 'linkedin', nombre: 'Conectar en LinkedIn', cuerpo: R(s.channelTemplates.linkedin.cuerpo), url: contact.linkedin, due: addBusinessDays(start, 2).toISOString(), status: 'pendiente' });
+  } else if (canal === 'linkedin' && contact) {
+    steps = [
+      { id: uid(), paso: 1, canal: 'linkedin', nombre: 'Solicitud de conexión LinkedIn', cuerpo: R(s.channelTemplates.linkedin.cuerpo), url: contact.linkedin, due: start.toISOString(), status: 'pendiente' },
+      { id: uid(), paso: 2, canal: 'linkedin', nombre: 'Mensaje LinkedIn (si acepta)', cuerpo: R(s.templates[0].cuerpo).replace(/\n*\{\{baja\}\}|\n*Si prefiere no recibir.*$/s, ''), url: contact.linkedin, due: addBusinessDays(start, 4).toISOString(), status: 'pendiente' },
+      ...(c.telefono ? [{ id: uid(), paso: 3, canal: 'telefono', nombre: 'Llamada de seguimiento', cuerpo: R(s.channelTemplates.telefono.cuerpo), telefono: c.telefono, due: addBusinessDays(start, 7).toISOString(), status: 'pendiente' }] : []),
+      ...(c.emailGenerico ? [{ id: uid(), paso: 4, canal: 'email', generico: true, nombre: 'Email genérico de respaldo', asunto: R(s.channelTemplates.email_generico.asunto), cuerpo: R(s.channelTemplates.email_generico.cuerpo), due: addBusinessDays(start, 9).toISOString(), status: 'pendiente' }] : [])
+    ];
+  } else {
+    steps = [
+      ...(c.telefono ? [{ id: uid(), paso: 1, canal: 'telefono', nombre: 'Llamada a centralita: identificar decisor', cuerpo: R(s.channelTemplates.telefono.cuerpo), telefono: c.telefono, due: start.toISOString(), status: 'pendiente' }] : []),
+      ...(c.emailGenerico ? [{ id: uid(), paso: 2, canal: 'email', generico: true, nombre: 'Email genérico a Dirección General', asunto: R(s.channelTemplates.email_generico.asunto), cuerpo: R(s.channelTemplates.email_generico.cuerpo), due: addBusinessDays(start, 1).toISOString(), status: 'pendiente' }] : []),
+      ...(c.telefono ? [{ id: uid(), paso: 3, canal: 'telefono', nombre: 'Segunda llamada', cuerpo: R(s.channelTemplates.telefono.cuerpo), telefono: c.telefono, due: addBusinessDays(start, 5).toISOString(), status: 'pendiente' }] : [])
+    ];
+  }
+  return {
+    companyId: c.id, empresa: c.name, servicio: serviceId, canal,
+    contactName: contact ? contact.nombre : '', contactEmail: canal === 'email' && contact ? contact.email : (c.emailGenerico || ''),
+    steps, autoSend: false, requireApproval: s.sender.requireApproval, paused: false, replied: false, createdAt: new Date().toISOString()
+  };
+}
+
+// ---------- Ficha de empresa ----------
+function CompanyDrawer({ ctx, c, onClose }) {
+  const [tab, setTab] = useState('resumen');
+  useEffect(() => { const k = e => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
+  return (
+    <div className="drawer-bg" onClick={onClose}>
+      <div className="drawer" onClick={e => e.stopPropagation()}>
+        <div className="drawer-h">
+          <div className="row" style={{ alignItems: 'flex-start' }}>
+            <span className={'tier tier-' + (c.sc.tier || 'x')} style={{ width: 40, height: 40, fontSize: 18, borderRadius: 11 }}>{c.sc.tier || '–'}</span>
+            <div style={{ flex: 1 }}>
+              <h2 style={{ fontSize: 19 }}>{c.name}{c.demo && <span className="demo-badge">DEMO</span>}</h2>
+              <div className="muted small">{c.sectorNombre} · {c.municipio ? c.municipio + ', ' : ''}{c.provinciaNombre} ({c.ccaa}){c.cif ? ' · ' + c.cif : ''}</div>
+            </div>
+            <div style={{ textAlign: 'right' }}><div className="score-big">{c.sc.score.toFixed(1)}</div><div className="xs muted">score / 100</div></div>
+            <button className="btn btn-g" onClick={onClose} aria-label="Cerrar">✕</button>
+          </div>
+          <div className="row" style={{ marginTop: 10, gap: 8 }}>
+            <select className="select" style={{ width: 190 }} value={c.stage} onChange={e => ctx.setStage(c.id, e.target.value)}>{C.STAGES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
+            <ChannelTag plan={c.plan} /><SignalTags c={c} />
+            {!c.sc.eligible && <span className="tag bad">No cumple: {c.sc.fails.map(f => ctx.st.config.criteria[f].label).join(', ')}</span>}
+          </div>
+          <div className="tabs">{[['resumen', 'Resumen'], ['decisores', 'Decisores'], ['ia', 'Investigación IA'], ['secuencia', 'Secuencia'], ['notas', 'Notas']].map(([k, l]) => <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
+        </div>
+        <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {tab === 'resumen' && <DrawerSummary ctx={ctx} c={c} />}
+          {tab === 'decisores' && <DrawerContacts ctx={ctx} c={c} />}
+          {tab === 'ia' && <DrawerResearch ctx={ctx} c={c} />}
+          {tab === 'secuencia' && <DrawerSequence ctx={ctx} c={c} />}
+          {tab === 'notas' && <DrawerNotes ctx={ctx} c={c} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DrawerSummary({ ctx, c }) {
+  const s = c.signals || {};
+  return <>
+    <div className="grid g-4">
+      <div className="card kpi"><div className="v" style={{ fontSize: 19 }}>{fmtM(c.ventas)}</div><div className="l">Ventas{c.ventasAnio ? ' ' + c.ventasAnio : ''}</div></div>
+      <div className="card kpi"><div className="v" style={{ fontSize: 19 }}>{c.empleados ?? '—'}</div><div className="l">Empleados</div></div>
+      <div className="card kpi"><div className="v" style={{ fontSize: 19 }}>{c.antiguedad ?? '—'} años</div><div className="l">Desde {c.fundacion || '—'}</div></div>
+      <div className="card kpi"><div className="v" style={{ fontSize: 15 }}>{SERVICE[c.servicio].label.split(' + ')[0]}</div><div className="l">Servicio sugerido</div></div>
+    </div>
+    <div className="card"><div className="card-h"><h3>Desglose del scoring</h3></div><div className="card-b">
+      {c.sc.breakdown.map(b => (
+        <div key={b.key} style={{ marginBottom: 10 }}>
+          <div className="row small"><b style={{ flex: 1 }}>{b.label}</b><span className="muted">{b.key === 'ventas' ? fmtM(b.value) : b.key === 'signals' ? b.value + ' señales' : (b.value ?? '—')}</span><b style={{ width: 70, textAlign: 'right' }}>{b.points.toFixed(1)} / {b.max}</b></div>
+          <div className="bar" style={{ marginTop: 4 }}><i style={{ width: (b.max ? b.points / b.max * 100 : 0) + '%', background: b.ok ? 'var(--accent)' : 'var(--bad)' }} /></div>
+        </div>))}
+      <div className="xs muted">Score normalizado a 100 sobre la suma de pesos activos. Ajusta los criterios en «Criterios y scoring».</div>
+    </div></div>
+    <div className="grid g-2">
+      <div className="card"><div className="card-h"><h3>Propiedad y sucesión</h3></div><div className="card-b small" style={{ lineHeight: 1.7 }}>
+        <div>Propietario/a principal: <b>{s.propietario || '—'}</b></div>
+        <div>Edad: <b>{s.edadPropietario ? s.edadPropietario + ' años' : '—'}</b></div>
+        <div>Empresa familiar: <b>{s.familiar ? 'Sí' : s.familiar === false ? 'No' : '—'}</b></div>
+        <div>Sucesión: <b>{{ sin_sucesor: 'Sin sucesión identificada', en_curso: 'Relevo en curso', resuelta: 'Resuelta', desconocido: 'Desconocida' }[s.sucesion] || '—'}</b></div>
+        {s.sucesionEvidencia && <div className="muted xs">{s.sucesionEvidencia}</div>}
+      </div></div>
+      <div className="card"><div className="card-h"><h3>Debilidades y retos</h3></div><div className="card-b small">
+        {(s.debilidades || []).length ? <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>{s.debilidades.map((d, i) => <li key={i}>{d}</li>)}</ul> : <span className="muted">Sin datos. Lanza la investigación IA.</span>}
+      </div></div>
+    </div>
+    <div className="card"><div className="card-h"><h3>Contacto y web</h3></div><div className="card-b small" style={{ lineHeight: 1.8 }}>
+      <div>Web: {c.web ? <a href={c.web} target="_blank" rel="noopener">{c.web}</a> : '—'}</div>
+      <div>Teléfono: <b>{c.telefono || '—'}</b> · Email genérico: <b>{c.emailGenerico || '—'}</b></div>
+      <div>Canal recomendado: <b>{c.plan.label}</b> (confianza {c.plan.confianza})</div>
+    </div></div>
+    {(s.noticias || []).length > 0 && <div className="card"><div className="card-h"><h3>Publicaciones y señales</h3></div><div className="card-b small">
+      {s.noticias.map((n, i) => <div key={i} style={{ marginBottom: 8 }}><b>{n.titulo}</b> <span className="muted">{n.fecha}</span>{n.url && <div className="src"><a href={n.url} target="_blank" rel="noopener">{n.url}</a></div>}</div>)}
+    </div></div>}
+    <div className="card"><div className="card-h"><h3>Fuentes</h3></div><div className="card-b">
+      {(c.fuentes || []).map((f, i) => <div key={i} className="src">{f.tipo}{f.detalle ? ': ' + f.detalle : ''}{f.url && <> · <a href={f.url} target="_blank" rel="noopener">{f.url}</a></>}</div>)}
+    </div></div>
+  </>;
+}
+
+function DrawerContacts({ ctx, c }) {
+  const { server, notify, patchCompany } = ctx;
+  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState(null);
+  const [form, setForm] = useState({ nombre: '', cargo: '', email: '', linkedin: '', telefono: '' });
+  const dms = c.decisionMakers || [];
+  const can = server.authed && server.connectors && (server.connectors.hunter || server.connectors.apollo);
+  const search = async () => {
+    setBusy(true);
+    try { setFound(await api('', { action: 'find-contacts', company: { name: c.name, web: c.web } })); }
+    catch (e) { notify('Error: ' + e.message); }
+    setBusy(false);
+  };
+  const add = p => { patchCompany(c.id, x => ({ decisionMakers: [...(x.decisionMakers || []).filter(d => d.nombre !== p.nombre || d.email !== p.email), p] })); notify('Decisor añadido'); };
+  const verify = async (d, i) => {
+    try {
+      const r = await api('', { action: 'verify-email', email: d.email });
+      patchCompany(c.id, x => ({ decisionMakers: x.decisionMakers.map((y, j) => j === i ? { ...y, emailStatus: r.verificado ? 'verificado' : (r.status === 'invalid' ? 'invalido' : y.emailStatus), verificacion: r.status } : y) }));
+      notify('Verificación: ' + r.status);
+    } catch (e) { notify('Error: ' + e.message); }
+  };
+  const liSearch = 'https://www.linkedin.com/search/results/people/?keywords=' + encodeURIComponent(shortName(c.name));
+  const gSearch = 'https://www.google.com/search?q=' + encodeURIComponent('"' + shortName(c.name) + '" (gerente OR "director general" OR fundador OR "consejero delegado") site:linkedin.com/in');
+  return <>
+    <div className="card"><div className="card-h"><h3>Decisores conocidos</h3><div style={{ flex: 1 }} /><span className="hint">Prioridad: email verificado › LinkedIn › teléfono</span></div>
+      <div className="card-b">
+        {dms.length === 0 && <div className="muted small">No hay decisores identificados todavía.</div>}
+        {dms.map((d, i) => (
+          <div key={i} className="row" style={{ padding: '10px 0', borderBottom: '1px solid var(--line-2)', alignItems: 'flex-start' }}>
+            <div style={{ flex: 1 }}>
+              <b>{d.nombre}</b> <span className="muted small">{d.cargo}</span>
+              <div className="small" style={{ marginTop: 3 }}>
+                {d.email && <span>{d.email} <span className={'tag ' + ({ verificado: 'good', publicado: 'good', probable: 'warn', invalido: 'bad' }[d.emailStatus] || '')}>{d.emailStatus || 'sin verificar'}</span></span>}
+                {d.linkedin && <> · <a href={d.linkedin} target="_blank" rel="noopener">LinkedIn</a></>}
+                {d.telefono && <> · {d.telefono}</>}
+              </div>
+              <div className="src">Fuente: {d.fuente || '—'}</div>
+            </div>
+            {d.email && server.connectors && server.connectors.hunter && !c.demo && <button className="btn btn-s btn-sm" onClick={() => verify(d, i)}>Verificar</button>}
+            <button className="btn btn-g btn-sm" onClick={() => patchCompany(c.id, x => ({ decisionMakers: x.decisionMakers.filter((_, j) => j !== i) }))}>Quitar</button>
+          </div>))}
+      </div></div>
+    <div className="card"><div className="card-h"><h3>Buscar contactos</h3></div><div className="card-b">
+      <div className="row wrap" style={{ gap: 8 }}>
+        <button className="btn btn-p" disabled={!can || busy || c.demo || !c.web} onClick={search}>{busy ? <span className="spin" /> : '⌕'} Buscar en Hunter / Apollo</button>
+        <a className="btn btn-s" href={liSearch} target="_blank" rel="noopener">Buscar en LinkedIn ↗</a>
+        <a className="btn btn-s" href={gSearch} target="_blank" rel="noopener">Perfiles indexados (Google) ↗</a>
+      </div>
+      {!can && <div className="xs muted" style={{ marginTop: 8 }}>Para buscar emails publicados conecta el servidor y configura HUNTER_API_KEY (y opcionalmente APOLLO_API_KEY). {c.demo && 'Las empresas DEMO no son reales.'}</div>}
+      {can && !c.web && <div className="xs muted" style={{ marginTop: 8 }}>Añade la web de la empresa (o lanza la investigación IA) para buscar por dominio.</div>}
+      {found && <div style={{ marginTop: 12 }}>
+        {found.errores.map((e, i) => <div key={i} className="banner warn" style={{ marginBottom: 6 }}>{e}</div>)}
+        {found.patron && <div className="xs muted">Patrón de email del dominio: {found.patron}@{found.domain}</div>}
+        {found.personas.map((p, i) => <div key={i} className="row" style={{ padding: '8px 0', borderBottom: '1px solid var(--line-2)' }}>
+          <div style={{ flex: 1 }}><b>{p.nombre || '(sin nombre)'}</b> <span className="muted small">{p.cargo}</span>{p.senior && <span className="tag acc" style={{ marginLeft: 6 }}>Decisor</span>}
+            <div className="small">{p.email} {p.email && <span className="tag">{p.emailStatus}</span>} {p.linkedin && <a href={p.linkedin} target="_blank" rel="noopener">LinkedIn</a>}</div><div className="src">{p.fuente}</div></div>
+          <button className="btn btn-s btn-sm" onClick={() => add(p)}>Añadir</button></div>)}
+        {found.genericos.length > 0 && <div className="small" style={{ marginTop: 8 }}>Genéricos: {found.genericos.map(g => <button key={g.email} className="chip" style={{ marginRight: 4 }} onClick={() => { patchCompany(c.id, { emailGenerico: g.email }); notify('Email genérico guardado'); }}>{g.email}</button>)}</div>}
+        {found.personas.length === 0 && <div className="banner info" style={{ marginTop: 8 }}>No hay emails nominales publicados para este dominio. Recomendación: llamar a centralita ({c.telefono || 'sin teléfono'}) con el guion y enviar el email genérico.</div>}
+      </div>}
+    </div></div>
+    <div className="card"><div className="card-h"><h3>Añadir decisor manualmente</h3></div><div className="card-b">
+      <div className="grid g-2" style={{ gap: 10 }}>
+        {[['nombre', 'Nombre y apellidos'], ['cargo', 'Cargo'], ['email', 'Email'], ['linkedin', 'URL LinkedIn'], ['telefono', 'Teléfono directo']].map(([k, l]) => <div key={k}><label className="lbl">{l}</label><input className="input" value={form[k]} onChange={e => setForm({ ...form, [k]: e.target.value })} /></div>)}
+        <div><label className="lbl">Estado del email</label><select className="select" value={form.emailStatus || ''} onChange={e => setForm({ ...form, emailStatus: e.target.value })}><option value="">Sin verificar</option><option value="publicado">Publicado en fuente pública</option><option value="verificado">Verificado</option><option value="probable">Probable (patrón)</option></select></div>
+      </div>
+      <button className="btn btn-p" style={{ marginTop: 12 }} disabled={!form.nombre} onClick={() => { add({ ...form, fuente: 'Manual', confianza: 0.8 }); setForm({ nombre: '', cargo: '', email: '', linkedin: '', telefono: '' }); }}>Añadir decisor</button>
+    </div></div>
+  </>;
+}
+
+function applyResearch(c, r) {
+  const d = r.datos || {};
+  const patch = { research: r, verificar: false };
+  const setIf = (k, v) => { if (v != null && v !== '' && !(typeof v === 'number' && isNaN(v))) patch[k] = v; };
+  setIf('cif', d.cif); setIf('web', d.web); setIf('telefono', d.telefono); setIf('emailGenerico', d.emailGenerico);
+  setIf('municipio', d.municipio); setIf('fundacion', d.fundacion); setIf('ventas', d.ventas); setIf('ventasAnio', d.ventasAnio); setIf('empleados', d.empleados);
+  if (d.cnae && cnaeToSector(d.cnae)) patch.sector = cnaeToSector(d.cnae);
+  const owner = (r.propietarios || [])[0];
+  patch.signals = {
+    ...(c.signals || {}),
+    sucesion: r.sucesion ? r.sucesion.estado : (c.signals || {}).sucesion,
+    sucesionEvidencia: r.sucesion ? r.sucesion.evidencia : '',
+    familiar: r.familiar,
+    propietario: owner ? owner.nombre : (c.signals || {}).propietario,
+    edadPropietario: owner && owner.edadEstimada ? owner.edadEstimada : (c.signals || {}).edadPropietario,
+    debilidades: r.debilidades || [],
+    oportunidades: r.oportunidades || [],
+    noticias: (r.noticias || []).map(n => ({ titulo: n.titulo, fecha: n.fecha, url: n.url }))
+  };
+  const existing = c.decisionMakers || [];
+  const newDms = (r.decisores || []).filter(x => x.nombre && !existing.some(e => norm(e.nombre) === norm(x.nombre))).map(x => ({
+    nombre: x.nombre, cargo: x.cargo, email: x.email, emailStatus: x.email && x.emailOrigen === 'publicado' ? 'publicado' : '', linkedin: x.linkedin, telefono: x.telefono, fuente: 'IA · ' + x.fuente, confianza: { alta: 0.85, media: 0.6, baja: 0.35 }[x.confianza]
+  }));
+  patch.decisionMakers = [...existing, ...newDms];
+  patch.fuentes = [...(c.fuentes || []).filter(f => f.tipo !== 'Investigación IA'), ...(r.fuentes || []).map(f => ({ tipo: 'Investigación IA', detalle: f.titulo, url: f.url }))];
+  patch.pipeline = { ...(c.pipeline || {}), stage: (c.pipeline && c.pipeline.stage && c.pipeline.stage !== 'identificada') ? c.pipeline.stage : 'investigada' };
+  return patch;
+}
+
+function DrawerResearch({ ctx, c }) {
+  const { server, notify, patchCompany } = ctx;
+  const [busy, setBusy] = useState(false);
+  const r = c.research;
+  const can = server.authed && server.connectors && server.connectors.anthropic;
+  const run = async () => {
+    setBusy(true);
+    try {
+      const res = await api('', { action: 'research', company: { id: c.id, name: c.name, cif: c.cif, web: c.web, municipio: c.municipio, provinciaNombre: c.provinciaNombre, sectorNombre: c.sectorNombre } });
+      patchCompany(c.id, x => applyResearch(x, res.research));
+      notify('Investigación completada');
+    } catch (e) { notify('Error: ' + e.message); }
+    setBusy(false);
+  };
+  return <>
+    <div className="banner info"><span>🔎</span><div>La IA consulta fuentes públicas (web corporativa, BORME, rankings con datos del Registro Mercantil, prensa, perfiles indexados) y devuelve cada dato con su URL. Nunca deduce emails: sólo los marca si están publicados. Revisa siempre las fuentes antes de actuar.</div></div>
+    <div className="row"><button className="btn btn-p" disabled={!can || busy || c.demo} onClick={run}>{busy ? <><span className="spin" /> Investigando (1-3 min)…</> : (r ? 'Volver a investigar' : 'Investigar con IA')}</button>
+      {!can && <span className="small muted">Requiere servidor conectado con ANTHROPIC_API_KEY.</span>}
+      {c.demo && <span className="small muted">Las empresas DEMO son sintéticas: importa o descubre empresas reales.</span>}</div>
+    {r && <>
+      <div className="card"><div className="card-h"><h3>Resumen</h3><span className="hint">{new Date(r.investigadoEn).toLocaleString('es-ES')} · {r.modelo}</span></div><div className="card-b small" style={{ lineHeight: 1.6 }}>{r.resumen}</div></div>
+      <div className="grid g-2">
+        <div className="card"><div className="card-h"><h3>Propietarios</h3></div><div className="card-b small">{(r.propietarios || []).map((p, i) => <div key={i} style={{ marginBottom: 6 }}><b>{p.nombre}</b> · {p.cargo}{p.participacion ? ' · ' + p.participacion : ''}{p.edadEstimada ? ' · ~' + p.edadEstimada + ' años' : ''}<div className="src">{p.fuente}</div></div>)}{!(r.propietarios || []).length && <span className="muted">No encontrados</span>}</div></div>
+        <div className="card"><div className="card-h"><h3>Sucesión</h3></div><div className="card-b small"><b>{r.sucesion && r.sucesion.estado}</b><div className="muted" style={{ marginTop: 4 }}>{r.sucesion && r.sucesion.evidencia}</div></div></div>
+      </div>
+      <div className="grid g-2">
+        <div className="card"><div className="card-h"><h3>Debilidades</h3></div><div className="card-b small"><ul style={{ margin: 0, paddingLeft: 18 }}>{(r.debilidades || []).map((d, i) => <li key={i}>{d}</li>)}</ul></div></div>
+        <div className="card"><div className="card-h"><h3>Oportunidades para DBCG</h3></div><div className="card-b small"><ul style={{ margin: 0, paddingLeft: 18 }}>{(r.oportunidades || []).map((d, i) => <li key={i}>{d}</li>)}</ul><div style={{ marginTop: 8 }}>Servicio sugerido: <b>{SERVICE[r.servicioSugerido] ? SERVICE[r.servicioSugerido].label : r.servicioSugerido}</b></div></div></div>
+      </div>
+      <div className="card"><div className="card-h"><h3>Gancho para el primer mensaje</h3></div><div className="card-b small">{r.gancho}</div></div>
+      {(r.advertencias || []).length > 0 && <div className="banner warn"><div>{r.advertencias.map((a, i) => <div key={i}>⚠ {a}</div>)}</div></div>}
+      <div className="card"><div className="card-h"><h3>Fuentes ({(r.fuentes || []).length})</h3></div><div className="card-b">{(r.fuentes || []).map((f, i) => <div key={i} className="src" style={{ marginBottom: 4 }}>{f.titulo} · <a href={f.url} target="_blank" rel="noopener">{f.url}</a></div>)}</div></div>
+    </>}
+  </>;
+}
+
+function StepActions({ ctx, c, en, step, onChange }) {
+  const { server, notify, st } = ctx;
+  const [busy, setBusy] = useState(false);
+  const copy = () => { navigator.clipboard.writeText((step.asunto ? 'Asunto: ' + step.asunto + '\n\n' : '') + step.cuerpo); notify('Copiado'); };
+  const to = step.generico ? (c.emailGenerico || en.contactEmail) : en.contactEmail;
+  const suppressed = to && st.suppressed.includes(to.toLowerCase());
+  const canSend = server.authed && server.connectors && server.connectors.resend && !c.demo && to && !suppressed;
+  const send = async () => {
+    setBusy(true);
+    try { await api('', { action: 'send-email', to, subject: step.asunto, text: step.cuerpo, companyId: c.id }); onChange({ status: 'enviado', sentAt: new Date().toISOString() }); notify('Email enviado'); }
+    catch (e) { notify('Error: ' + e.message); }
+    setBusy(false);
+  };
+  const mailto = 'mailto:' + encodeURIComponent(to || '') + '?subject=' + encodeURIComponent(step.asunto || '') + '&body=' + encodeURIComponent(step.cuerpo || '');
+  if (step.status === 'enviado' || step.status === 'hecho' || step.status === 'omitido') return <span className="tag good">{step.status}{step.sentAt ? ' ' + new Date(step.sentAt).toLocaleDateString('es-ES') : ''}</span>;
+  return <div className="row wrap" style={{ gap: 6, justifyContent: 'flex-end' }}>
+    <button className="btn btn-s btn-sm" onClick={copy}>Copiar</button>
+    {step.canal === 'email' && <>
+      {suppressed && <span className="tag bad">Baja solicitada</span>}
+      {step.status === 'pendiente' && en.requireApproval && <button className="btn btn-s btn-sm" onClick={() => onChange({ status: 'aprobado' })}>Aprobar</button>}
+      {canSend ? <button className="btn btn-p btn-sm" disabled={busy} onClick={send}>{busy ? <span className="spin" /> : 'Enviar'}</button>
+        : <a className="btn btn-p btn-sm" href={mailto} onClick={() => setTimeout(() => onChange({ status: 'enviado', sentAt: new Date().toISOString() }), 300)}>Abrir en correo</a>}
+    </>}
+    {step.canal === 'linkedin' && <a className="btn btn-p btn-sm" href={step.url || '#'} target="_blank" rel="noopener" onClick={copy}>Abrir perfil ↗</a>}
+    {step.canal === 'telefono' && <a className="btn btn-p btn-sm" href={'tel:' + String(step.telefono || '').replace(/[^\d+]/g, '')}>Llamar</a>}
+    {step.canal !== 'email' && <button className="btn btn-s btn-sm" onClick={() => onChange({ status: 'hecho', sentAt: new Date().toISOString() })}>Hecho</button>}
+    <button className="btn btn-g btn-sm" onClick={() => onChange({ status: 'omitido' })}>Omitir</button>
+  </div>;
+}
+
+function useEnrollmentOps(ctx, c) {
+  const { update, setStage } = ctx;
+  const patchEn = p => update(s => ({ ...s, enrollments: { ...s.enrollments, [c.id]: { ...s.enrollments[c.id], ...p } } }));
+  const patchStep = (stepId, p) => update(s => {
+    const en = s.enrollments[c.id];
+    const steps = en.steps.map(x => x.id === stepId ? { ...x, ...p } : x);
+    return { ...s, enrollments: { ...s.enrollments, [c.id]: { ...en, steps } } };
+  });
+  const onStep = (step, p) => { patchStep(step.id, p); if ((p.status === 'enviado' || p.status === 'hecho') && ['identificada', 'investigada'].includes(c.stage)) setStage(c.id, 'contactada'); };
+  return { patchEn, patchStep, onStep };
+}
+
+function DrawerSequence({ ctx, c }) {
+  const { st, update, server, notify } = ctx;
+  const en = st.enrollments[c.id];
+  const [service, setService] = useState(c.servicio);
+  const [contactIdx, setContactIdx] = useState(0);
+  const [busy, setBusy] = useState(null);
+  const [edit, setEdit] = useState(null);
+  const { patchEn, patchStep, onStep } = useEnrollmentOps(ctx, c);
+  const dms = c.decisionMakers || [];
+  if (!en) {
+    return <div className="card"><div className="card-h"><h3>Iniciar secuencia</h3></div><div className="card-b">
+      <div className="field"><label className="lbl">Servicio a proponer</label><select className="select" value={service} onChange={e => setService(e.target.value)}>{C.SERVICES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></div>
+      {dms.length > 0 && <div className="field"><label className="lbl">Destinatario</label><select className="select" value={contactIdx} onChange={e => setContactIdx(+e.target.value)}>{dms.map((d, i) => <option key={i} value={i}>{d.nombre} · {d.cargo} {d.email ? '· ' + d.email : d.linkedin ? '· LinkedIn' : ''}</option>)}</select></div>}
+      {dms[contactIdx] && dms[contactIdx].emailStatus === 'probable' && <div className="banner warn" style={{ marginBottom: 12 }}>El email de este decisor es «probable» (deducido, no publicado). Verifícalo en la pestaña Decisores antes de enviar: un email inválido daña la reputación del dominio.</div>}
+      <div className="banner info" style={{ marginBottom: 12 }}>Canal: <b>{c.plan.label}</b>. {c.plan.canal === 'telefono' || c.plan.canal === 'email_generico' || c.plan.canal === 'investigar' ? 'No hay contacto nominal fiable: la secuencia empieza con llamada a centralita para identificar al decisor y un email genérico.' : 'Se generan los 4 pasos de email (y LinkedIn si hay perfil) a partir de tus plantillas.'}</div>
+      <button className="btn btn-p" onClick={() => {
+        const d = dms[contactIdx];
+        const canal = d ? (d.email && d.emailStatus !== 'invalido' ? 'email' : d.linkedin ? 'linkedin' : c.plan.canal) : c.plan.canal;
+        update(s => ({ ...s, enrollments: { ...s.enrollments, [c.id]: buildEnrollment(c, s, { service, contact: d, canal }) } }));
+        notify('Secuencia creada');
+      }}>Crear secuencia</button>
+    </div></div>;
+  }
+  const personalize = async step => {
+    setBusy(step.id);
+    try {
+      const r = await api('', { action: 'personalize', template: { asunto: step.asunto, cuerpo: step.cuerpo }, company: c, contact: { nombre: en.contactName }, sender: st.sender.nombre, service: SERVICE[en.servicio].label });
+      patchStep(step.id, { asunto: r.asunto || step.asunto, cuerpo: r.cuerpo || step.cuerpo, personalizado: true });
+      notify('Mensaje personalizado con IA');
+    } catch (e) { notify('Error: ' + e.message); }
+    setBusy(null);
+  };
+  const now = new Date();
+  return <>
+    <div className="card"><div className="card-b row wrap" style={{ gap: 14 }}>
+      <div style={{ flex: 1 }}><b>{SERVICE[en.servicio].label}</b><div className="small muted">{en.contactName || 'Sin decisor nominal'} {en.contactEmail ? '· ' + en.contactEmail : ''} · canal {en.canal}</div></div>
+      <label className="row small"><input type="checkbox" checked={en.autoSend} disabled={c.demo} onChange={e => patchEn({ autoSend: e.target.checked })} /> Envío automático (cron diario)</label>
+      <label className="row small"><input type="checkbox" checked={en.requireApproval} onChange={e => patchEn({ requireApproval: e.target.checked })} /> Requiere aprobación</label>
+      <button className="btn btn-s btn-sm" onClick={() => { patchEn({ replied: true, paused: true }); ctx.setStage(c.id, 'conversacion'); notify('Marcada como respondida: secuencia detenida'); }}>Respondió</button>
+      <button className="btn btn-s btn-sm" onClick={() => patchEn({ paused: !en.paused })}>{en.paused ? 'Reanudar' : 'Pausar'}</button>
+      <button className="btn btn-g btn-sm" onClick={() => { if (confirm('¿Eliminar la secuencia?')) update(s => { const e = { ...s.enrollments }; delete e[c.id]; return { ...s, enrollments: e }; }); }}>Eliminar</button>
+    </div></div>
+    {en.replied && <div className="banner info">La empresa respondió: la secuencia está detenida. Agenda la reunión y mueve la etapa en el pipeline.</div>}
+    <div className="card"><div className="card-b">
+      {en.steps.map((s, i) => {
+        const done = ['enviado', 'hecho', 'omitido'].includes(s.status);
+        const due = !done && new Date(s.due) <= now;
+        return <div key={s.id} className="step">
+          <div className={'dot' + (done ? ' done' : due ? ' due' : '')}>{done ? '✓' : i + 1}</div>
+          <div style={{ minWidth: 0 }}>
+            <div className="row"><b>{s.nombre}</b><span className="tag">{s.canal}</span>{s.personalizado && <span className="tag acc">IA</span>}{s.status === 'aprobado' && <span className="tag good">aprobado</span>}</div>
+            <div className="xs muted">{new Date(s.due).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })}{s.error ? ' · error: ' + s.error : ''}</div>
+            {edit === s.id ? <div style={{ marginTop: 8 }}>
+              {s.asunto != null && <input className="input" value={s.asunto} onChange={e => patchStep(s.id, { asunto: e.target.value })} style={{ marginBottom: 6 }} />}
+              <textarea className="input" rows={10} value={s.cuerpo} onChange={e => patchStep(s.id, { cuerpo: e.target.value })} />
+              <button className="btn btn-s btn-sm" style={{ marginTop: 6 }} onClick={() => setEdit(null)}>Listo</button>
+            </div> : <pre className="msg">{s.asunto ? 'Asunto: ' + s.asunto + '\n\n' : ''}{s.cuerpo}</pre>}
+            {!done && <div className="row" style={{ marginTop: 6, gap: 6 }}>
+              <button className="btn btn-g btn-sm" onClick={() => setEdit(edit === s.id ? null : s.id)}>Editar</button>
+              {s.canal === 'email' && server.authed && server.connectors && server.connectors.anthropic && !c.demo && <button className="btn btn-g btn-sm" disabled={busy === s.id} onClick={() => personalize(s)}>{busy === s.id ? <span className="spin" /> : '✦'} Personalizar con IA</button>}
+            </div>}
+          </div>
+          <StepActions ctx={ctx} c={c} en={en} step={s} onChange={p => onStep(s, p)} />
+        </div>;
+      })}
+    </div></div>
+  </>;
+}
+
+function DrawerNotes({ ctx, c }) {
+  const [txt, setTxt] = useState('');
+  const notes = c.notas || [];
+  return <div className="card"><div className="card-h"><h3>Notas y actividad</h3></div><div className="card-b">
+    <textarea className="input" placeholder="Llamada, respuesta, próximos pasos…" value={txt} onChange={e => setTxt(e.target.value)} />
+    <button className="btn btn-p btn-sm" style={{ marginTop: 8 }} disabled={!txt.trim()} onClick={() => { ctx.patchCompany(c.id, x => ({ notas: [{ at: new Date().toISOString(), txt }, ...(x.notas || [])] })); setTxt(''); }}>Guardar nota</button>
+    {notes.map((n, i) => <div key={i} style={{ padding: '10px 0', borderBottom: '1px solid var(--line-2)' }}><div className="xs muted">{new Date(n.at).toLocaleString('es-ES')}</div><div className="small" style={{ whiteSpace: 'pre-wrap' }}>{n.txt}</div></div>)}
+  </div></div>;
+}
+
+// ---------- Contactos ----------
+function ContactsView({ ctx }) {
+  const { filtered, setOpenId } = ctx;
+  const groups = [
+    ['email', 'Email del decisor', 'Contacto directo y fiable: entra en secuencia de 4 emails.', 'good'],
+    ['linkedin', 'Sólo LinkedIn', 'Solicitud de conexión + mensaje manual. Buscar email publicado.', 'acc'],
+    ['telefono', 'Teléfono + email genérico', 'Sin decisor fiable: llamar a centralita para identificarlo y enviar email genérico.', 'warn'],
+    ['investigar', 'Sin contacto', 'Lanzar investigación IA o búsqueda de contactos.', 'bad']
+  ];
+  const by = k => filtered.filter(c => k === 'telefono' ? (c.plan.canal === 'telefono' || c.plan.canal === 'email_generico') : c.plan.canal === k).sort((a, b) => b.sc.score - a.sc.score);
+  return <>
+    <div className="grid g-4">{groups.map(([k, l, d, cls]) => <div key={k} className="card kpi"><div className="row"><span className={'tag ' + cls}>{l}</span></div><div className="v" style={{ marginTop: 6 }}>{fmtN(by(k).length)}</div><div className="l">{d}</div></div>)}</div>
+    <div className="banner info"><span>ⓘ</span><div><b>Cómo llega Argos a los decisores:</b> 1) emails publicados en la web corporativa, BORME y prensa (Hunter.io + investigación IA, con fuente); 2) perfiles de LinkedIn indexados públicamente, contacto manual (LinkedIn prohíbe automatizar); 3) si no hay contacto fiable, teléfono de centralita con guion para identificar al decisor + email genérico dirigido a la Dirección General. Nunca se envían emails deducidos por patrón sin verificarlos.</div></div>
+    <div className="grid g-2">
+      {groups.map(([k, l, , cls]) => <div key={k} className="card"><div className="card-h"><span className={'tag ' + cls}>{l}</span><span className="hint">{by(k).length} empresas</span></div>
+        <div style={{ maxHeight: 360, overflow: 'auto' }}><table className="table"><tbody>
+          {by(k).slice(0, 60).map(c => <tr key={c.id} className="click" onClick={() => setOpenId(c.id)}>
+            <td><span className={'tier tier-' + (c.sc.tier || 'x')}>{c.sc.tier || '–'}</span></td>
+            <td><b>{shortName(c.name)}</b>{c.demo && <span className="demo-badge">DEMO</span>}<div className="xs muted">{c.provinciaNombre}</div></td>
+            <td className="small">{c.plan.contacto ? <>{c.plan.contacto.nombre}<div className="xs muted">{c.plan.contacto.cargo}</div></> : <span className="muted">{c.telefono || c.emailGenerico || '—'}</span>}</td>
+            <td className="num"><b>{c.sc.score.toFixed(0)}</b></td></tr>)}
+        </tbody></table></div></div>)}
+    </div>
+  </>;
+}
+
+// ---------- Secuencias ----------
+function SequencesView({ ctx }) {
+  const [tab, setTab] = useState('hoy');
+  return <>
+    <div className="row">{[['hoy', 'Tareas de hoy'], ['activas', 'Secuencias activas'], ['plantillas', 'Plantillas']].map(([k, l]) => <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
+    {tab === 'hoy' && <TodayTasks ctx={ctx} />}
+    {tab === 'activas' && <ActiveSequences ctx={ctx} />}
+    {tab === 'plantillas' && <TemplatesEditor ctx={ctx} />}
+  </>;
+}
+
+function TaskRow({ ctx, c, en, s }) {
+  const { onStep } = useEnrollmentOps(ctx, c);
+  const [open, setOpen] = useState(false);
+  return <div className="step">
+    <div className="dot due">{{ email: '✉', linkedin: 'in', telefono: '☏' }[s.canal]}</div>
+    <div style={{ minWidth: 0 }}>
+      <div className="row"><b style={{ cursor: 'pointer' }} onClick={() => ctx.setOpenId(c.id)}>{shortName(c.name)}</b>{c.demo && <span className="demo-badge">DEMO</span>}<span className="muted small">· {s.nombre}</span><span className={'tier tier-' + (c.sc.tier || 'x')} style={{ width: 20, height: 20, fontSize: 11 }}>{c.sc.tier}</span></div>
+      <div className="xs muted">{en.contactName || 'Dirección General'} {en.contactEmail ? '· ' + en.contactEmail : ''} {s.telefono ? '· ' + s.telefono : ''} · vence {new Date(s.due).toLocaleDateString('es-ES')}</div>
+      <button className="btn btn-g btn-sm" style={{ paddingLeft: 0 }} onClick={() => setOpen(!open)}>{open ? 'Ocultar mensaje' : 'Ver mensaje'}</button>
+      {open && <pre className="msg">{s.asunto ? 'Asunto: ' + s.asunto + '\n\n' : ''}{s.cuerpo}</pre>}
+    </div>
+    <StepActions ctx={ctx} c={c} en={en} step={s} onChange={p => onStep(s, p)} />
+  </div>;
+}
+
+function TodayTasks({ ctx }) {
+  const { st, companies } = ctx;
+  const byId = Object.fromEntries(companies.map(c => [c.id, c]));
+  const now = new Date(); now.setHours(23, 59, 59);
+  const tasks = [];
+  Object.values(st.enrollments).forEach(en => {
+    if (en.paused || en.replied || !byId[en.companyId]) return;
+    const s = en.steps.find(x => !['enviado', 'hecho', 'omitido'].includes(x.status));
+    if (s && new Date(s.due) <= now) tasks.push({ en, s, c: byId[en.companyId] });
+  });
+  tasks.sort((a, b) => b.c.sc.score - a.c.sc.score);
+  const counts = { email: 0, linkedin: 0, telefono: 0 }; tasks.forEach(t => counts[t.s.canal]++);
+  return <>
+    <div className="grid g-3">
+      <div className="card kpi"><div className="v">{counts.email}</div><div className="l">Emails por enviar</div></div>
+      <div className="card kpi"><div className="v">{counts.linkedin}</div><div className="l">Acciones en LinkedIn</div></div>
+      <div className="card kpi"><div className="v">{counts.telefono}</div><div className="l">Llamadas</div></div>
+    </div>
+    <div className="card"><div className="card-h"><h3>Bandeja de hoy</h3><span className="hint">Un paso por empresa, ordenado por score. Los emails con envío automático los manda el cron diario.</span></div>
+      <div className="card-b">{tasks.length ? tasks.map(t => <TaskRow key={t.c.id + t.s.id} ctx={ctx} {...t} />) : <div className="empty">No hay tareas pendientes hoy. Inicia secuencias desde «Priorización» (selecciona empresas → Iniciar secuencia).</div>}</div></div>
+  </>;
+}
+
+function ActiveSequences({ ctx }) {
+  const { st, companies, setOpenId } = ctx;
+  const byId = Object.fromEntries(companies.map(c => [c.id, c]));
+  const list = Object.values(st.enrollments).filter(e => byId[e.companyId]);
+  return <div className="card"><div className="card-h"><h3>{list.length} secuencias</h3></div>
+    {list.length === 0 ? <div className="empty">Aún no hay secuencias.</div> :
+      <table className="table"><thead><tr><th>Empresa</th><th>Servicio</th><th>Canal</th><th>Progreso</th><th>Próximo paso</th><th>Estado</th></tr></thead><tbody>
+        {list.map(en => {
+          const c = byId[en.companyId]; const done = en.steps.filter(s => ['enviado', 'hecho', 'omitido'].includes(s.status)).length;
+          const next = en.steps.find(s => !['enviado', 'hecho', 'omitido'].includes(s.status));
+          return <tr key={en.companyId} className="click" onClick={() => setOpenId(c.id)}>
+            <td><b>{shortName(c.name)}</b>{c.demo && <span className="demo-badge">DEMO</span>}<div className="xs muted">{en.contactName}</div></td>
+            <td className="small">{SERVICE[en.servicio].corto}</td><td><span className="tag">{en.canal}</span></td>
+            <td style={{ width: 140 }}><div className="bar"><i style={{ width: (done / en.steps.length * 100) + '%' }} /></div><div className="xs muted">{done}/{en.steps.length}</div></td>
+            <td className="small">{next ? next.nombre + ' · ' + new Date(next.due).toLocaleDateString('es-ES') : '—'}</td>
+            <td>{en.replied ? <span className="tag good">Respondió</span> : en.paused ? <span className="tag">Pausada</span> : en.autoSend ? <span className="tag acc">Auto</span> : <span className="tag">Manual</span>}</td>
+          </tr>;
+        })}</tbody></table>}
+  </div>;
+}
+
+function TemplatesEditor({ ctx }) {
+  const { st, update, filtered } = ctx;
+  const [sel, setSel] = useState('t1');
+  const sample = filtered.find(c => c.plan.contacto) || filtered[0];
+  const isCh = !sel.startsWith('t');
+  const t = isCh ? st.channelTemplates[sel] : st.templates.find(x => x.id === sel);
+  const set = p => update(s => isCh ? { ...s, channelTemplates: { ...s.channelTemplates, [sel]: { ...s.channelTemplates[sel], ...p } } } : { ...s, templates: s.templates.map(x => x.id === sel ? { ...x, ...p } : x) });
+  const vars = sample ? messageVars(sample, sample.plan.contacto, st) : {};
+  const VARS = ['nombre', 'cargo', 'empresa', 'sector', 'provincia', 'anios', 'empleados', 'gancho', 'servicio', 'beneficio', 'remitente', 'firma', 'baja'];
+  return <div className="grid" style={{ gridTemplateColumns: '240px 1fr 1fr' }}>
+    <div className="card"><div className="card-h"><h3>Plantillas</h3></div><div className="card-b" style={{ padding: 8 }}>
+      <div className="xs muted" style={{ padding: '4px 8px' }}>CADENCIA DE EMAIL</div>
+      {st.templates.map(x => <button key={x.id} className={'nav' + (sel === x.id ? ' on' : '')} style={{ color: sel === x.id ? 'var(--accent-600)' : 'var(--text)', background: sel === x.id ? 'var(--accent-100)' : 'none', width: '100%' }} onClick={() => setSel(x.id)}>{x.paso}. {x.nombre}<span className="cnt" style={{ background: 'var(--line-2)' }}>D+{x.dia}</span></button>)}
+      <div className="xs muted" style={{ padding: '10px 8px 4px' }}>OTROS CANALES</div>
+      {Object.entries(st.channelTemplates).map(([k, x]) => <button key={k} className="nav" style={{ color: sel === k ? 'var(--accent-600)' : 'var(--text)', background: sel === k ? 'var(--accent-100)' : 'none', width: '100%' }} onClick={() => setSel(k)}>{x.nombre}</button>)}
+      <button className="btn btn-g btn-sm" style={{ marginTop: 10 }} onClick={() => { if (confirm('¿Restaurar las plantillas originales?')) update(s => ({ ...s, templates: JSON.parse(JSON.stringify(C.TEMPLATES)), channelTemplates: JSON.parse(JSON.stringify(C.CHANNEL_TEMPLATES)) })); }}>Restaurar originales</button>
+    </div></div>
+    <div className="card"><div className="card-h"><h3>Editar</h3></div><div className="card-b">
+      {!isCh && <div className="grid g-2" style={{ gap: 10 }}>
+        <div className="field"><label className="lbl">Nombre</label><input className="input" value={t.nombre} onChange={e => set({ nombre: e.target.value })} /></div>
+        <div className="field"><label className="lbl">Día de envío (hábiles desde inicio)</label><input type="number" min="0" className="input" value={t.dia} onChange={e => set({ dia: +e.target.value })} /></div></div>}
+      {t.asunto != null && <div className="field"><label className="lbl">Asunto</label><input className="input" value={t.asunto} onChange={e => set({ asunto: e.target.value })} /></div>}
+      <div className="field"><label className="lbl">Cuerpo</label><textarea className="input" rows={16} value={t.cuerpo} onChange={e => set({ cuerpo: e.target.value })} /></div>
+      <div className="xs muted">Variables: {VARS.map(v => <code key={v} style={{ marginRight: 6, cursor: 'pointer' }} onClick={() => set({ cuerpo: t.cuerpo + '{{' + v + '}}' })}>{'{{' + v + '}}'}</code>)}</div>
+      <div className="xs muted" style={{ marginTop: 6 }}>Las plantillas aplican a secuencias nuevas. «gancho» y «servicio» salen de la investigación IA o, si no la hay, de las señales.</div>
+    </div></div>
+    <div className="card"><div className="card-h"><h3>Vista previa</h3><span className="hint">{sample ? shortName(sample.name) : ''}</span></div><div className="card-b">
+      {sample ? <pre className="msg" style={{ maxHeight: 'none' }}>{t.asunto ? 'Asunto: ' + S.renderTemplate(t.asunto, vars) + '\n\n' : ''}{S.renderTemplate(t.cuerpo, vars)}</pre> : <div className="muted">Sin empresas para previsualizar.</div>}
+      {sel === 'linkedin' && sample && <div className="xs muted" style={{ marginTop: 6 }}>{S.renderTemplate(t.cuerpo, vars).length} / 300 caracteres</div>}
+    </div></div>
+  </div>;
+}
+
+// ---------- Pipeline ----------
+function PipelineView({ ctx }) {
+  const { companies, setStage, setOpenId, st } = ctx;
+  const [over, setOver] = useState(null);
+  const [all, setAll] = useState(false);
+  const shown = companies.filter(c => all ? c.sc.eligible : (c.stage !== 'identificada' || st.enrollments[c.id] || c.sc.tier === 'A'));
+  const cols = C.STAGES.map(s => ({ ...s, items: shown.filter(c => c.stage === s.id).sort((a, b) => b.sc.score - a.sc.score) }));
+  const conv = (a, b) => { const x = cols.slice(a).reduce((n, c) => n + c.items.length, 0) - cols[7].items.length; return x; };
+  return <>
+    <div className="row"><label className="row small"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Mostrar todas las elegibles en «Identificada» (por defecto: sólo Tier A y empresas en curso)</label></div>
+    <div className="grid g-4">
+      <div className="card kpi"><div className="v">{cols[2].items.length + cols[3].items.length}</div><div className="l">En contacto / conversación</div></div>
+      <div className="card kpi"><div className="v">{cols[4].items.length}</div><div className="l">Reuniones agendadas</div></div>
+      <div className="card kpi"><div className="v">{cols[5].items.length}</div><div className="l">Propuestas enviadas</div></div>
+      <div className="card kpi"><div className="v">{cols[6].items.length}</div><div className="l">Ganadas</div></div>
+    </div>
+    <div className="kanban">
+      {cols.map(col => <div key={col.id} className={'col' + (over === col.id ? ' over' : '')}
+        onDragOver={e => { e.preventDefault(); setOver(col.id); }} onDragLeave={() => setOver(null)}
+        onDrop={e => { e.preventDefault(); setOver(null); setStage(e.dataTransfer.getData('text/plain'), col.id); }}>
+        <div className="col-h"><span>{col.label}</span><span className="muted">{col.items.length}</span></div>
+        <div style={{ overflow: 'auto', maxHeight: 'calc(100vh - 330px)', paddingBottom: 8 }}>
+          {col.items.slice(0, 80).map(c => <div key={c.id} className="kcard" draggable onDragStart={e => e.dataTransfer.setData('text/plain', c.id)} onClick={() => setOpenId(c.id)}>
+            <div className="row"><span className={'tier tier-' + (c.sc.tier || 'x')} style={{ width: 20, height: 20, fontSize: 11 }}>{c.sc.tier}</span><b style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shortName(c.name)}</b><b>{c.sc.score.toFixed(0)}</b></div>
+            <div className="xs muted" style={{ marginTop: 3 }}>{c.provinciaNombre} · {fmtM(c.ventas)} · {SERVICE[c.servicio].corto}</div>
+          </div>)}
+          {col.items.length > 80 && <div className="xs muted" style={{ padding: 10 }}>+{col.items.length - 80} más</div>}
+        </div>
+      </div>)}
+    </div>
+  </>;
+}
+
+// ---------- Criterios ----------
+// Fuera de CriteriaView para que el input no se remonte (y pierda el foco) en cada tecla.
+function Num({ v, on, step }) {
+  return <input type="number" className="input" step={step || 1} value={v ?? ''} onChange={e => on(e.target.value === '' ? null : Number(e.target.value))} />;
+}
+function CriteriaView({ ctx }) {
+  const { st, update, companies } = ctx;
+  const cfg = st.config;
+  const setC = (k, p) => update(s => ({ ...s, config: { ...s.config, criteria: { ...s.config.criteria, [k]: { ...s.config.criteria[k], ...p } } } }));
+  const setSig = p => update(s => ({ ...s, config: { ...s.config, signals: { ...s.config.signals, ...p } } }));
+  const eligible = companies.filter(c => c.sc.eligible);
+  const pesoTotal = Object.values(cfg.criteria).reduce((a, c) => a + Number(c.peso), 0) + Number(cfg.signals.peso);
+  const hist = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90].map(b => ({ b, n: eligible.filter(c => c.sc.score >= b && c.sc.score < b + 10 + (b === 90 ? 1 : 0)).length }));
+  const hmax = Math.max(1, ...hist.map(h => h.n));
+  return <>
+    <div className="banner info"><span>⚖</span><div>Los criterios de <b>selección</b> definen qué empresas entran en el universo (filtro duro). Los <b>pesos</b> definen el scoring de priorización: dentro de cada rango la puntuación sube linealmente desde los «puntos al mínimo» hasta el peso máximo en el tope. El total se normaliza a 100. Cambios en vivo en todo Argos.</div></div>
+    <div className="grid g-3">
+      <div className="card kpi"><div className="v">{fmtN(eligible.length)}</div><div className="l">Empresas que cumplen la selección (de {fmtN(companies.length)})</div></div>
+      <div className="card kpi"><div className="v">{fmtN(eligible.filter(c => c.sc.tier === 'A').length)} / {fmtN(eligible.filter(c => c.sc.tier === 'B').length)} / {fmtN(eligible.filter(c => c.sc.tier === 'C').length)}</div><div className="l">Tier A / B / C</div></div>
+      <div className="card kpi"><div className="v">{pesoTotal}</div><div className="l">Suma de pesos {pesoTotal !== 100 && '(se normaliza a 100)'}</div></div>
+    </div>
+    <div className="grid g-2">
+      <div className="card"><div className="card-h"><h3>Ventas</h3><span className="hint">peso {cfg.criteria.ventas.peso}%</span></div><div className="card-b">
+        <div className="grid g-2" style={{ gap: 10 }}>
+          <div className="field"><label className="lbl">Ventas mínimas (M€, excluyente)</label><Num step="0.5" v={cfg.criteria.ventas.min / 1e6} on={v => setC('ventas', { min: v == null ? null : v * 1e6 })} /></div>
+          <div className="field"><label className="lbl">Ventas máximas (M€, excluyente)</label><Num step="0.5" v={cfg.criteria.ventas.max == null ? null : cfg.criteria.ventas.max / 1e6} on={v => setC('ventas', { max: v == null ? null : v * 1e6 })} /></div>
+          <div className="field"><label className="lbl">Peso máximo (puntos en el tope)</label><Num v={cfg.criteria.ventas.peso} on={v => setC('ventas', { peso: v || 0 })} /></div>
+          <div className="field"><label className="lbl">Puntos al cumplir el mínimo</label><Num v={cfg.criteria.ventas.puntosMin} on={v => setC('ventas', { puntosMin: v || 0 })} /></div>
+        </div>
+        <div className="xs muted">Por defecto: 15 puntos al superar 7,5 M€ y hasta 35 cerca de 20 M€.</div>
+      </div></div>
+      <div className="card"><div className="card-h"><h3>Empleados</h3><span className="hint">peso {cfg.criteria.empleados.peso}%</span></div><div className="card-b">
+        <div className="grid g-2" style={{ gap: 10 }}>
+          <div className="field"><label className="lbl">Mínimo</label><Num v={cfg.criteria.empleados.min} on={v => setC('empleados', { min: v })} /></div>
+          <div className="field"><label className="lbl">Máximo</label><Num v={cfg.criteria.empleados.max} on={v => setC('empleados', { max: v })} /></div>
+          <div className="field"><label className="lbl">Peso máximo</label><Num v={cfg.criteria.empleados.peso} on={v => setC('empleados', { peso: v || 0 })} /></div>
+          <div className="field"><label className="lbl">Puntos en el mínimo</label><Num v={cfg.criteria.empleados.puntosMin} on={v => setC('empleados', { puntosMin: v || 0 })} /></div>
+        </div>
+        <div className="field"><label className="lbl">Dirección</label><select className="select" value={cfg.criteria.empleados.direccion} onChange={e => setC('empleados', { direccion: e.target.value })}><option value="asc">Más empleados = más puntos</option><option value="desc">Menos empleados = más puntos</option></select></div>
+      </div></div>
+      <div className="card"><div className="card-h"><h3>Trayectoria</h3><span className="hint">peso {cfg.criteria.antiguedad.peso}%</span></div><div className="card-b">
+        <div className="grid g-2" style={{ gap: 10 }}>
+          <div className="field"><label className="lbl">Antigüedad mínima (años)</label><Num v={cfg.criteria.antiguedad.min} on={v => setC('antiguedad', { min: v })} /></div>
+          <div className="field"><label className="lbl">Puntuación máxima a partir de (años)</label><Num v={cfg.criteria.antiguedad.cap} on={v => setC('antiguedad', { cap: v })} /></div>
+          <div className="field"><label className="lbl">Peso máximo</label><Num v={cfg.criteria.antiguedad.peso} on={v => setC('antiguedad', { peso: v || 0 })} /></div>
+          <div className="field"><label className="lbl">Puntos en el mínimo</label><Num v={cfg.criteria.antiguedad.puntosMin} on={v => setC('antiguedad', { puntosMin: v || 0 })} /></div>
+        </div>
+      </div></div>
+      <div className="card"><div className="card-h"><h3>Señales de oportunidad</h3><span className="hint">criterio adicional opcional</span></div><div className="card-b">
+        <div className="field"><label className="lbl">Peso de las señales (0 = no puntúan, sólo informan)</label>
+          <div className="sl"><input type="range" min="0" max="40" value={cfg.signals.peso} onChange={e => setSig({ peso: +e.target.value })} /><b>{cfg.signals.peso}</b></div></div>
+        {Object.entries(cfg.signals.items).map(([k, it]) => <div key={k} className="sl small" style={{ marginBottom: 6 }}><span>{it.label}</span>
+          <input type="number" className="input" value={it.puntos} onChange={e => setSig({ items: { ...cfg.signals.items, [k]: { ...it, puntos: +e.target.value || 0 } } })} /></div>)}
+        <div className="xs muted">Recomendado para DBCG: 10-20 puntos de peso, para subir empresas sin sucesión resuelta.</div>
+      </div></div>
+    </div>
+    <div className="grid g-2">
+      <div className="card"><div className="card-h"><h3>Umbrales de prioridad</h3></div><div className="card-b grid g-2" style={{ gap: 10 }}>
+        <div><label className="lbl">Tier A desde</label><input type="number" className="input" value={cfg.tiers.A} onChange={e => update(s => ({ ...s, config: { ...s.config, tiers: { ...s.config.tiers, A: +e.target.value } } }))} /></div>
+        <div><label className="lbl">Tier B desde</label><input type="number" className="input" value={cfg.tiers.B} onChange={e => update(s => ({ ...s, config: { ...s.config, tiers: { ...s.config.tiers, B: +e.target.value } } }))} /></div>
+        <button className="btn btn-s" onClick={() => { if (confirm('¿Restaurar los criterios originales de DBCG?')) update(s => ({ ...s, config: S.mergeConfig(null) })); }}>Restaurar criterios originales</button>
+      </div></div>
+      <div className="card"><div className="card-h"><h3>Distribución del score</h3><span className="hint">empresas elegibles</span></div><div className="card-b">
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 120 }}>
+          {hist.map(h => <div key={h.b} title={`${h.b}-${h.b + 10}: ${h.n}`} style={{ flex: 1, height: (h.n / hmax * 100) + '%', minHeight: h.n ? 2 : 0, background: h.b >= cfg.tiers.A ? '#2a2278' : h.b >= cfg.tiers.B ? '#9b8ff4' : '#e2ddff', borderRadius: '4px 4px 0 0' }} />)}
+        </div>
+        <div style={{ display: 'flex', gap: 2 }} className="xs muted">{hist.map(h => <span key={h.b} style={{ flex: 1, textAlign: 'center' }}>{h.b}</span>)}</div>
+      </div></div>
+    </div>
+  </>;
+}
+
+// ---------- Fuentes y ajustes ----------
+function SourcesView({ ctx }) {
+  const { st, update, server, refreshServer, notify } = ctx;
+  return <>
+    <div className="grid g-2">
+      <ServerCard ctx={ctx} />
+      <div className="card"><div className="card-h"><h3>Universo de datos</h3></div><div className="card-b small" style={{ lineHeight: 1.6 }}>
+        <div><b>{st.companies.length}</b> empresas reales (importadas o descubiertas) · <b>{st.showDemo ? 900 : 0}</b> DEMO</div>
+        <label className="row" style={{ marginTop: 8 }}><input type="checkbox" checked={st.showDemo} onChange={e => update({ showDemo: e.target.checked })} /> Mostrar empresas DEMO (sintéticas)</label>
+        <div className="row" style={{ marginTop: 10 }}>
+          <button className="btn btn-s btn-sm" onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ companies: st.companies, enrollments: st.enrollments, config: st.config, templates: st.templates }, null, 1)], { type: 'application/json' })); a.download = 'argos-backup.json'; a.click(); }}>Copia de seguridad</button>
+          <button className="btn btn-g btn-sm" onClick={() => { if (confirm('¿Borrar todas las empresas reales y secuencias guardadas en este navegador?')) update(s => ({ ...s, companies: [], enrollments: {}, overrides: {} })); }}>Borrar datos locales</button>
+        </div>
+      </div></div>
+    </div>
+    <ImportCard ctx={ctx} />
+    <DiscoverCard ctx={ctx} />
+    <div className="grid g-2">
+      <div className="card"><div className="card-h"><h3>Remitente y firma</h3></div><div className="card-b">
+        <div className="field"><label className="lbl">Nombre del remitente</label><input className="input" value={st.sender.nombre} onChange={e => update(s => ({ ...s, sender: { ...s.sender, nombre: e.target.value } }))} /></div>
+        <div className="field"><label className="lbl">Firma</label><textarea className="input" rows={4} value={st.sender.firma} onChange={e => update(s => ({ ...s, sender: { ...s.sender, firma: e.target.value } }))} /></div>
+        <div className="field"><label className="lbl">Línea de baja (obligatoria en cada email)</label><textarea className="input" rows={2} value={st.sender.baja} onChange={e => update(s => ({ ...s, sender: { ...s.sender, baja: e.target.value } }))} /></div>
+        <label className="row small"><input type="checkbox" checked={st.sender.requireApproval} onChange={e => update(s => ({ ...s, sender: { ...s.sender, requireApproval: e.target.checked } }))} /> Las secuencias nuevas requieren aprobar cada email antes del envío automático</label>
+      </div></div>
+      <div className="card"><div className="card-h"><h3>Cumplimiento (RGPD · LSSI)</h3></div><div className="card-b small" style={{ lineHeight: 1.6 }}>
+        <div className="banner warn" style={{ marginBottom: 10 }}><div>La LSSI (art. 21) exige consentimiento previo para comunicaciones comerciales por email, también a direcciones corporativas. Valida el enfoque con tu asesor legal. Por eso Argos prioriza LinkedIn y teléfono para el primer contacto en frío, incluye siempre la línea de baja y bloquea direcciones que pidan no ser contactadas.</div></div>
+        <ul style={{ margin: 0, paddingLeft: 18 }}>
+          <li>Base jurídica de los datos de decisores: interés legítimo B2B (RGPD art. 6.1.f), con fuente registrada por cada dato.</li>
+          <li>Informa del origen de los datos en el primer contacto (RGPD art. 14) y atiende derechos de acceso y supresión.</li>
+          <li>Consulta la Lista Robinson antes de llamar a móviles personales.</li>
+          <li>LinkedIn: contacto manual; sus condiciones prohíben automatizar mensajes o extraer datos.</li>
+        </ul>
+        <div className="field" style={{ marginTop: 10 }}><label className="lbl">Lista de exclusión ({st.suppressed.length})</label>
+          <SuppressForm ctx={ctx} /></div>
+      </div></div>
+    </div>
+  </>;
+}
+
+function SuppressForm({ ctx }) {
+  const [e, setE] = useState('');
+  const { update, server, st } = ctx;
+  return <><div className="row"><input className="input" placeholder="email@empresa.es" value={e} onChange={x => setE(x.target.value)} />
+    <button className="btn btn-s" onClick={() => { const v = e.trim().toLowerCase(); if (!v) return; update(s => ({ ...s, suppressed: [...new Set([...s.suppressed, v])] })); if (server.authed) api('', { action: 'suppress', email: v }).catch(() => {}); setE(''); }}>Excluir</button></div>
+    <div className="xs muted" style={{ marginTop: 4 }}>{st.suppressed.join(', ')}</div></>;
+}
+
+function ServerCard({ ctx }) {
+  const { server, refreshServer, notify } = ctx;
+  const [email, setEmail] = useState(''); const [pw, setPw] = useState(''); const [busy, setBusy] = useState(false);
+  const login = async () => {
+    setBusy(true);
+    try {
+      const r = await fetch('/api/telos-session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: pw }), credentials: 'same-origin' });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Error');
+      setPw(''); await refreshServer(); notify('Conectado');
+    } catch (e) { notify(e.message); }
+    setBusy(false);
+  };
+  const cx = server.connectors || {};
+  const Item = ({ ok, l, d }) => <div className="row small" style={{ padding: '5px 0' }}><span className={'tag ' + (ok ? 'good' : '')}>{ok ? '● activo' : '○ no configurado'}</span><b>{l}</b><span className="muted xs">{d}</span></div>;
+  return <div className="card"><div className="card-h"><h3>Servidor y conectores</h3></div><div className="card-b">
+    {!server.authed ? <>
+      <div className="small muted" style={{ marginBottom: 10 }}>Sin conectar, Argos funciona en este navegador (datos DEMO, importación CSV, plantillas, secuencias vía tu cliente de correo). Conecta con tu usuario del Advisor para investigación IA, búsqueda de contactos, envío y sincronización.</div>
+      <div className="grid g-2" style={{ gap: 8 }}><input className="input" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} /><input className="input" type="password" placeholder="Contraseña" value={pw} onChange={e => setPw(e.target.value)} onKeyDown={e => e.key === 'Enter' && login()} /></div>
+      <button className="btn btn-p" style={{ marginTop: 10 }} disabled={busy} onClick={login}>{busy ? <span className="spin" /> : 'Conectar'}</button>
+      {server.checked && !server.connectors && <div className="xs muted" style={{ marginTop: 8 }}>Si estás en local sin /api, Argos sigue funcionando en modo local.</div>}
+    </> : <>
+      <Item ok={cx.kv} l="Vercel KV" d="Persistencia compartida" />
+      <Item ok={cx.anthropic} l="Claude (Anthropic)" d={'Investigación y redacción · ' + (cx.model || '')} />
+      <Item ok={cx.hunter} l="Hunter.io" d="Emails publicados y verificación" />
+      <Item ok={cx.apollo} l="Apollo.io" d="Decisores por dominio (opcional)" />
+      <Item ok={cx.resend} l="Resend" d="Envío de emails y cron diario" />
+      <button className="btn btn-s btn-sm" style={{ marginTop: 8 }} onClick={async () => { await fetch('/api/telos-session', { method: 'DELETE', credentials: 'same-origin' }); refreshServer(); }}>Desconectar</button>
+    </>}
+  </div></div>;
+}
+
+function ImportCard({ ctx }) {
+  const { update, provByName, notify, st } = ctx;
+  const [rows, setRows] = useState(null);
+  const [map, setMap] = useState({});
+  const [miles, setMiles] = useState(false);
+  const onFile = async f => {
+    const text = await f.text();
+    const r = parseCSV(text);
+    if (r.length < 2) { notify('CSV vacío'); return; }
+    setRows(r); setMap(guessMapping(r[0]));
+  };
+  const doImport = () => {
+    const [h, ...data] = rows;
+    const g = (r, k) => map[k] != null ? (r[map[k]] || '').trim() : '';
+    const out = data.map(r => {
+      const name = g(r, 'name'); if (!name) return null;
+      const provRaw = g(r, 'provincia');
+      const provincia = /^\d{1,2}$/.test(provRaw) ? provRaw.padStart(2, '0') : provByName[norm(provRaw)] || provByName[norm(provRaw).split(/[\/(]/)[0].trim()] || '';
+      const ventas = parseNumber(g(r, 'ventas'));
+      const cnae = g(r, 'cnae');
+      const sector = cnaeToSector(cnae) || (C.SECTORS.find(s => norm(s.label).includes(norm(g(r, 'sector'))) && g(r, 'sector')) || {}).id || 'servicios_empresa';
+      const cont = g(r, 'contacto');
+      const email = g(r, 'emailGenerico');
+      const isGeneric = /^(info|contacto|administracion|comercial|ventas|hola|office|admin)@/i.test(email);
+      const web = g(r, 'web');
+      return {
+        id: 'imp-' + (g(r, 'cif') || norm(name).replace(/[^a-z0-9]+/g, '-')).slice(0, 40),
+        name, cif: g(r, 'cif'), provincia, municipio: g(r, 'municipio'), cnae, sector,
+        fundacion: parseYear(g(r, 'fundacion')), ventas: ventas == null ? null : (miles ? ventas * 1000 : ventas), empleados: parseNumber(g(r, 'empleados')),
+        web: web && !/^https?:/.test(web) ? 'https://' + web : web, telefono: g(r, 'telefono'),
+        emailGenerico: isGeneric || !cont ? email : '',
+        decisionMakers: cont ? [{ nombre: cont, cargo: g(r, 'cargo'), email: isGeneric ? '' : email, emailStatus: '', linkedin: '', fuente: 'Importación CSV', confianza: 0.6 }] : [],
+        signals: { sucesion: 'desconocido' },
+        fuentes: [{ tipo: 'Importación CSV', detalle: 'Importado el ' + new Date().toLocaleDateString('es-ES') }]
+      };
+    }).filter(Boolean);
+    update(s => { const byId = Object.fromEntries(s.companies.map(c => [c.id, c])); out.forEach(c => { byId[c.id] = { ...(byId[c.id] || {}), ...c }; }); return { ...s, companies: Object.values(byId) }; });
+    notify(out.length + ' empresas importadas'); setRows(null);
+  };
+  const FIELDS = [['name', 'Razón social *'], ['cif', 'CIF'], ['provincia', 'Provincia'], ['municipio', 'Municipio'], ['cnae', 'CNAE'], ['sector', 'Sector (texto)'], ['fundacion', 'Fecha/año constitución'], ['ventas', 'Ventas / INCN'], ['empleados', 'Empleados'], ['web', 'Web'], ['telefono', 'Teléfono'], ['emailGenerico', 'Email'], ['contacto', 'Decisor (nombre)'], ['cargo', 'Cargo decisor']];
+  return <div className="card"><div className="card-h"><h3>1 · Importar empresas reales (CSV)</h3><span className="hint">Exportaciones de SABI, eInforma, Axesor, Informa D&B, Iberinform, o tu propia lista</span></div><div className="card-b">
+    <div className="small muted" style={{ marginBottom: 10, lineHeight: 1.6 }}>La forma más fiable de cubrir el mercado completo: exporta de tu base de datos financiera las empresas con <b>INCN 7,5-20 M€, 12-50 empleados y constitución anterior a {YEAR - 20}</b> (con CNAE, provincia, web y teléfono). Argos detecta columnas automáticamente; separador «;» o «,».</div>
+    <input type="file" accept=".csv,.txt" onChange={e => e.target.files[0] && onFile(e.target.files[0])} />
+    {rows && <div style={{ marginTop: 14 }}>
+      <div className="small"><b>{rows.length - 1}</b> filas detectadas. Revisa el mapeo de columnas:</div>
+      <div className="grid g-4" style={{ gap: 8, marginTop: 8 }}>
+        {FIELDS.map(([k, l]) => <div key={k}><label className="lbl">{l}</label><select className="select" value={map[k] ?? ''} onChange={e => setMap({ ...map, [k]: e.target.value === '' ? undefined : +e.target.value })}><option value="">—</option>{rows[0].map((h, i) => <option key={i} value={i}>{h}</option>)}</select></div>)}
+      </div>
+      <label className="row small" style={{ marginTop: 10 }}><input type="checkbox" checked={miles} onChange={e => setMiles(e.target.checked)} /> Las ventas vienen en miles de euros (habitual en SABI)</label>
+      <div className="row" style={{ marginTop: 10 }}><button className="btn btn-p" disabled={map.name == null} onClick={doImport}>Importar {rows.length - 1} empresas</button><button className="btn btn-g" onClick={() => setRows(null)}>Cancelar</button></div>
+    </div>}
+  </div></div>;
+}
+
+function DiscoverCard({ ctx }) {
+  const { server, notify, update, st, geo, provByName } = ctx;
+  const [sector, setSector] = useState(''); const [prov, setProv] = useState('');
+  const [busy, setBusy] = useState(false); const [res, setRes] = useState(null);
+  const can = server.authed && server.connectors && server.connectors.anthropic;
+  const cfg = st.config.criteria;
+  const run = async () => {
+    setBusy(true); setRes(null);
+    try {
+      const r = await api('', { action: 'discover', sector: sector ? (SECTOR[sector].label + ' (CNAE ' + SECTOR[sector].cnae + ')') : '', provincia: prov ? ctx.provById[prov].name : '', criterios: { ventasMin: cfg.ventas.min / 1e6, ventasMax: cfg.ventas.max / 1e6, empMin: cfg.empleados.min, empMax: cfg.empleados.max, antigMin: cfg.antiguedad.min }, excluir: st.companies.map(c => c.name) });
+      setRes(r);
+    } catch (e) { notify('Error: ' + e.message); }
+    setBusy(false);
+  };
+  const addAll = () => {
+    const list = (res.candidatas || []).map(x => ({
+      id: 'ia-' + (x.cif || norm(x.nombre).replace(/[^a-z0-9]+/g, '-')).slice(0, 40), name: x.nombre, cif: x.cif, web: x.web, municipio: x.municipio,
+      provincia: prov || provByName[norm(x.provincia)] || '', sector: sector || 'servicios_empresa', fundacion: x.fundacion, ventas: x.ventas, ventasAnio: x.ventasAnio, empleados: x.empleados,
+      verificar: true, signals: { sucesion: 'desconocido' }, decisionMakers: [], fuentes: [{ tipo: 'Descubrimiento IA', detalle: x.notas, url: x.fuenteUrl }]
+    }));
+    update(s => { const byId = Object.fromEntries(s.companies.map(c => [c.id, c])); list.forEach(c => { if (!byId[c.id]) byId[c.id] = c; }); return { ...s, companies: Object.values(byId) }; });
+    notify(list.length + ' candidatas añadidas (marcadas «por verificar»)');
+  };
+  return <div className="card"><div className="card-h"><h3>2 · Descubrir empresas con IA</h3><span className="hint">Rankings con datos del Registro Mercantil, prensa y directorios, con fuente</span></div><div className="card-b">
+    <div className="row wrap" style={{ gap: 8 }}>
+      <select className="select" style={{ width: 260 }} value={sector} onChange={e => setSector(e.target.value)}><option value="">Cualquier sector</option>{C.SECTORS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
+      <select className="select" style={{ width: 220 }} value={prov} onChange={e => setProv(e.target.value)}><option value="">Toda España</option>{[...geo.provinces].sort((a, b) => a.name.localeCompare(b.name)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+      <button className="btn btn-p" disabled={!can || busy} onClick={run}>{busy ? <><span className="spin" /> Buscando (1-3 min)…</> : 'Descubrir'}</button>
+      {!can && <span className="small muted">Requiere servidor con ANTHROPIC_API_KEY.</span>}
+    </div>
+    <div className="xs muted" style={{ marginTop: 6 }}>Útil para explorar un nicho (sector × provincia). Para cobertura total del mercado, importa una exportación de base de datos financiera (paso 1). Lo descubierto entra «por verificar» y se completa con la investigación IA de cada empresa.</div>
+    {res && <div style={{ marginTop: 12 }}>
+      {(res.advertencias || []).map((a, i) => <div key={i} className="banner warn" style={{ marginBottom: 6 }}>{a}</div>)}
+      <table className="table"><thead><tr><th>Empresa</th><th>Ubicación</th><th className="num">Ventas</th><th className="num">Empl.</th><th className="num">Fund.</th><th>Fuente</th></tr></thead><tbody>
+        {(res.candidatas || []).map((x, i) => <tr key={i}><td><b>{x.nombre}</b><div className="xs muted">{x.actividad}</div></td><td className="small">{x.municipio} {x.provincia}</td><td className="num">{fmtM(x.ventas)}</td><td className="num">{x.empleados ?? '—'}</td><td className="num">{x.fundacion ?? '—'}</td><td className="src">{x.fuenteUrl && <a href={x.fuenteUrl} target="_blank" rel="noopener">fuente</a>}</td></tr>)}
+      </tbody></table>
+      {(res.candidatas || []).length > 0 && <button className="btn btn-p" style={{ marginTop: 10 }} onClick={addAll}>Añadir {(res.candidatas || []).length} al radar</button>}
+    </div>}
+  </div></div>;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

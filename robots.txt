@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /telos/advisor
+Disallow: /argos
 
 Sitemap: https://www.dbcg.es/sitemap.xml
