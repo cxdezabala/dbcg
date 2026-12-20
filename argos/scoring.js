@@ -34,7 +34,7 @@
         sinSucesor: { label: 'Sin sucesión identificada', puntos: 40 },
         propietarioSenior: { label: 'Propietario/a con 60+ años', puntos: 25 },
         familiar: { label: 'Empresa familiar', puntos: 10 },
-        senalPrensa: { label: 'Señal en prensa / BORME (venta, relevo, crisis, expansión)', puntos: 25 }
+        senalPrensa: { label: 'Noticia relevante en prensa (venta, relevo, crisis, expansión)', puntos: 25 }
       }
     },
     tiers: { A: 70, B: 50 }
@@ -90,13 +90,14 @@
 
   function signalPoints(company, cfg) {
     var s = company.signals || {};
+    var suc = assessSuccession(s).estado;
     var items = cfg.signals.items;
     var pts = 0, max = 0, hits = [];
     function add(key, on) {
       max += items[key].puntos;
       if (on) { pts += items[key].puntos; hits.push(items[key].label); }
     }
-    add('sinSucesor', s.sucesion === 'sin_sucesor');
+    add('sinSucesor', suc === 'sin_sucesor');
     add('propietarioSenior', s.edadPropietario != null && s.edadPropietario >= 60);
     add('familiar', !!s.familiar);
     add('senalPrensa', Array.isArray(s.noticias) && s.noticias.length > 0);
@@ -155,6 +156,94 @@
     });
   }
 
+
+  // ---------- Sucesión ----------
+  // Ningún registro público dice «esta empresa no tiene sucesor». Lo que sí es
+  // observable son hechos: quién administra, desde cuándo (BORME), su edad, si
+  // hay una segunda generación o un directivo profesional en la dirección, si
+  // hubo nombramientos recientes, si se anuncia una venta. La regla convierte
+  // esos hechos en un estado con su riesgo, su confianza y la lista de
+  // evidencias que lo explican. «Sin sucesión identificada» significa «no hay
+  // ninguna evidencia pública de relevo y sí hay señales de riesgo»; nunca es
+  // una certeza hasta que la propiedad lo confirma.
+  //
+  // Hechos (company.signals), null = no verificado:
+  //   edadPropietario, edadFuente ('publicada'|'estimada'), organo
+  //   ('administrador_unico'|'solidarios'|'mancomunados'|'consejo'),
+  //   anioNombramiento (año en que el administrador principal accedió al cargo),
+  //   segundaGeneracion (bool), directivoExterno (bool),
+  //   nombramientosUltimos5 (nº de nombramientos/apoderamientos de personas
+  //   nuevas en BORME en 5 años), senalVenta, protocoloFamiliar,
+  //   operacionCapital (bool), sucesionConfirmada (estado confirmado por la empresa)
+  var SUCESION_LABELS = {
+    sin_sucesor: 'Sin sucesión identificada',
+    riesgo_moderado: 'Riesgo moderado',
+    riesgo_bajo: 'Sin señales de riesgo',
+    en_curso: 'Relevo en curso',
+    resuelta: 'Resuelta',
+    desconocido: 'Datos insuficientes'
+  };
+
+  function assessSuccession(sig, year) {
+    var s = sig || {};
+    var y = year || CURRENT_YEAR;
+    var ev = [], riesgo = 0, relevo = 0, conocidos = 0;
+    function add(tipo, puntos, texto) { ev.push({ tipo: tipo, puntos: puntos, texto: texto }); if (tipo === 'riesgo') riesgo += puntos; else if (tipo === 'relevo') relevo += puntos; }
+    if (s.sucesionConfirmada && SUCESION_LABELS[s.sucesionConfirmada]) {
+      return { estado: s.sucesionConfirmada, label: SUCESION_LABELS[s.sucesionConfirmada], riesgo: null, confianza: 'confirmada', evidencias: [{ tipo: 'confirmado', puntos: 0, texto: 'Confirmado por la empresa' + (s.sucesionConfirmadaNota ? ': ' + s.sucesionConfirmadaNota : '') }], faltan: [] };
+    }
+    var faltan = [];
+    // 1. Edad de la propiedad (dato más predictivo).
+    if (s.edadPropietario != null) {
+      conocidos++;
+      var e = s.edadPropietario, est = s.edadFuente === 'estimada' ? ' (estimada)' : '';
+      if (e >= 65) add('riesgo', 30, 'Propietario/a principal con ' + e + ' años' + est);
+      else if (e >= 60) add('riesgo', 20, 'Propietario/a principal con ' + e + ' años' + est);
+      else if (e >= 55) add('riesgo', 10, 'Propietario/a principal con ' + e + ' años' + est);
+      else add('neutro', 0, 'Propietario/a principal con ' + e + ' años' + est + ': relevo no inminente');
+    } else faltan.push('edad de la propiedad');
+    // 2. Permanencia del administrador principal (BORME).
+    if (s.anioNombramiento != null) {
+      conocidos++;
+      var anios = y - s.anioNombramiento;
+      if (anios >= 25) add('riesgo', 25, 'Mismo administrador principal desde ' + s.anioNombramiento + ' (' + anios + ' años)');
+      else if (anios >= 15) add('riesgo', 15, 'Mismo administrador principal desde ' + s.anioNombramiento + ' (' + anios + ' años)');
+      else if (anios <= 5) add('relevo', 15, 'Administrador principal nombrado en ' + s.anioNombramiento + ': cambio reciente');
+    } else faltan.push('año de nombramiento del administrador (BORME)');
+    // 3. Órgano de administración.
+    if (s.organo) {
+      conocidos++;
+      if (s.organo === 'administrador_unico') add('riesgo', 10, 'Administrador único: decisión y conocimiento concentrados en una persona');
+      else if (s.organo === 'consejo') add('neutro', 0, 'Consejo de administración');
+    } else faltan.push('órgano de administración');
+    // 4. Siguiente generación o dirección profesional.
+    if (s.segundaGeneracion === true) { conocidos++; add('relevo', 35, 'Segunda generación con cargo directivo o de administración'); }
+    if (s.directivoExterno === true) { conocidos++; add('relevo', 25, 'Director general o CEO profesional, no propietario'); }
+    if (s.segundaGeneracion === false && s.directivoExterno === false) { conocidos++; add('riesgo', 15, 'Ni segunda generación ni dirección profesional visibles en la dirección'); }
+    if (s.segundaGeneracion == null && s.directivoExterno == null) faltan.push('quién dirige además de la propiedad');
+    // 5. Movimientos recientes en BORME.
+    if (s.nombramientosUltimos5 != null) {
+      conocidos++;
+      if (s.nombramientosUltimos5 === 0) add('riesgo', 10, 'Sin nombramientos ni apoderamientos nuevos en BORME en 5 años');
+      else add('relevo', 10, s.nombramientosUltimos5 + ' nombramiento(s) o apoderamiento(s) nuevos en BORME en 5 años');
+    } else faltan.push('nombramientos recientes en BORME');
+    // 6. Señales explícitas.
+    if (s.senalVenta) add('riesgo', 25, 'Señal pública de venta o búsqueda de relevo/socio');
+    if (s.protocoloFamiliar) add('relevo', 15, 'Protocolo familiar publicado');
+    if (s.operacionCapital) add('resuelta', 0, 'Entrada de socio/inversor o venta de la empresa ya realizada');
+
+    var neto = Math.max(0, Math.min(100, riesgo - relevo));
+    var confianza = conocidos >= 4 ? 'alta' : conocidos >= 2 ? 'media' : 'baja';
+    var estado;
+    if (s.operacionCapital) estado = 'resuelta';
+    else if (relevo >= 25) estado = 'en_curso';
+    else if (conocidos < 2 && !s.senalVenta) estado = 'desconocido';
+    else if (neto >= 50) estado = 'sin_sucesor';
+    else if (neto >= 25) estado = 'riesgo_moderado';
+    else estado = 'riesgo_bajo';
+    return { estado: estado, label: SUCESION_LABELS[estado], riesgo: neto, confianza: confianza, evidencias: ev, faltan: faltan };
+  }
+
   return {
     DEFAULT_CONFIG: DEFAULT_CONFIG,
     CURRENT_YEAR: CURRENT_YEAR,
@@ -164,6 +253,8 @@
     inRange: inRange,
     antiguedadDe: antiguedadDe,
     contactPlan: contactPlan,
-    renderTemplate: renderTemplate
+    renderTemplate: renderTemplate,
+    assessSuccession: assessSuccession,
+    SUCESION_LABELS: SUCESION_LABELS
   };
 });

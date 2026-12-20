@@ -4,7 +4,8 @@ Plataforma para **explorar** el mercado español de PyMEs consolidadas, **invest
 
 - URL: `https://www.dbcg.es/argos` (no indexada; robots y `X-Robots-Tag: noindex`)
 - Frontend: `argos.html` (React vendorizado + Babel, sin build, igual que Telos)
-- Motor compartido: `argos/scoring.js` (selección, scoring, canal de contacto, plantillas) y `argos/catalog.js` (sectores, servicios, plantillas, etapas, datos DEMO)
+- Motor compartido: `argos/scoring.js` (selección, scoring, sucesión, canal de contacto, plantillas) y `argos/catalog.js` (sectores, servicios, plantillas, etapas)
+- Sin datos inventados: el radar empieza vacío y cada empresa entra por importación, descubrimiento con fuente o alta manual
 - Backend: `api/argos.js` (una sola función serverless, por el límite de 12 funciones del plan Hobby) + `api/_lib/argos-*.js`
 - Tests: `npm run test:argos`
 
@@ -41,7 +42,7 @@ Plataforma para **explorar** el mercado español de PyMEs consolidadas, **invest
 | Ventas | 35 % | 15 (al superar 7,5 M€) | 35 (cerca de 20 M€) |
 | Trayectoria | 20 % | 0 (20 años) | 20 (50+ años, configurable) |
 | Empleados | 45 % | 0 (12) | 45 (50) |
-| Señales (opcional) | 0 % | sin sucesor, propietario 60+, familiar, señal en prensa/BORME | |
+| Señales (opcional) | 0 % | sin sucesión identificada (§3), propietario 60+, familiar, noticia relevante | |
 
 El total se normaliza sobre la suma de pesos, así que nunca supera 100. Tiers: A ≥ 70, B ≥ 50, C < 50. Todo es editable en *Criterios y scoring*; los puntos en el mínimo de trayectoria y empleados (0) y el tope de trayectoria (50 años) son supuestos iniciales: ajústalos a tu criterio.
 
@@ -56,9 +57,26 @@ El total se normaliza sobre la suma de pesos, así que nunca supera 100. Tiers: 
 | Decisores por dominio (nombre, cargo, LinkedIn) | **Apollo.io** (opcional) | Media |
 | LinkedIn | Enlaces de búsqueda; contacto **manual** | LinkedIn prohíbe el scraping y los mensajes automatizados |
 
-> Las 900 empresas **DEMO** son sintéticas (dominios `.example`, teléfonos `900 000 …`, etiqueta DEMO) y sólo sirven para probar la interfaz. Se ocultan en *Fuentes y ajustes → Mostrar empresas DEMO*. La investigación, la búsqueda de contactos y el envío están desactivados para ellas.
-
 **Por qué CSV y no un scraping del Registro Mercantil:** las cifras de ventas y empleados de todas las sociedades sólo están completas en bases que agregan las cuentas depositadas (todas de pago). Una exportación anual de SABI/eInforma con el filtro de criterios da el universo completo (unas miles de empresas) y Argos hace el resto: investigación, contactos, priorización y seguimiento.
+
+### Cómo se define «sin sucesión identificada»
+
+Ningún registro público dice si una empresa tiene sucesor. Argos no se lo pregunta a la IA: la IA sólo recoge **hechos con URL** y una regla transparente (`assessSuccession` en `argos/scoring.js`) los convierte en un riesgo de 0 a 100.
+
+| Puntos | Hecho | Fuente |
+|---|---|---|
+| +30 / +20 / +10 | Edad de la propiedad 65+ / 60-64 / 55-59 | Entrevistas, biografías, LinkedIn (marcada «estimada» si se deduce) |
+| +25 / +15 | Mismo administrador principal desde hace 25+ / 15+ años | BORME (nombramientos) |
+| +10 | Administrador único | BORME / Registro Mercantil |
+| +15 | Ni segunda generación ni DG profesional en la dirección | Web, LinkedIn, BORME |
+| +10 | Ningún nombramiento ni apoderamiento nuevo en 5 años | BORME |
+| +25 | Señal pública de venta o búsqueda de socio/relevo | Prensa, plataformas de compraventa |
+| −35 | Segunda generación con cargo directivo o de consejero | BORME, web, LinkedIn |
+| −25 | DG/CEO profesional no propietario | BORME, web, LinkedIn |
+| −15 / −10 | Administrador nombrado en los últimos 5 años / nombramientos nuevos | BORME |
+| −15 | Protocolo familiar publicado | Prensa, web |
+
+Estados: **sin sucesión identificada** (riesgo ≥ 50 sin evidencia fuerte de relevo), **riesgo moderado** (25-49), **sin señales de riesgo** (< 25), **relevo en curso** (evidencias de relevo ≥ 25), **resuelta** (inversor o venta ya realizada), **datos insuficientes** (menos de dos hechos verificados). Un hecho no verificado no suma ni resta: sólo baja la confianza (alta con 4+ hechos, media con 2-3). Lo que la empresa confirme sustituye a la regla. «Sin sucesión identificada» es una hipótesis para abrir conversación, nunca una afirmación para usar en un mensaje. Los hechos se pueden editar a mano en la ficha (p. ej. tras consultar el BORME).
 
 ## 4. Canal de contacto y secuencias
 
@@ -86,7 +104,7 @@ Argos usa la misma sesión que Telos Advisor (`TELOS_SESSION_SECRET`, usuarios d
 | `ARGOS_REPLY_TO`, `ARGOS_UNSUBSCRIBE_MAILTO` | Respuestas y cabecera `List-Unsubscribe` | Recomendado |
 | `CRON_SECRET` (ya existe) | Protege el cron | Recomendado |
 
-`vercel.json` añade la ruta `/argos`, su CSP, el cron y `maxDuration: 300` para `api/argos.js` (una investigación tarda 1-3 minutos). Sin servidor, Argos funciona entero en el navegador (datos en `localStorage`): DEMO, importación CSV, scoring, plantillas, secuencias con «Abrir en correo» y pipeline.
+`vercel.json` añade la ruta `/argos`, su CSP, el cron y `maxDuration: 300` para `api/argos.js` (una investigación tarda 1-3 minutos). Sin servidor, Argos funciona en el navegador (datos en `localStorage`): importación CSV, alta manual, scoring, sucesión, plantillas, secuencias con «Abrir en correo» y pipeline.
 
 **Coste orientativo de IA:** cada investigación hace hasta 10 búsquedas y 8 lecturas web más dos llamadas al modelo; conviene investigar sólo Tier A/B. La API reintenta en otro modelo si el principal declina una petición (`fallbacks: "default"`).
 

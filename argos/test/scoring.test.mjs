@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const S = require('../scoring.js');
-const C = require('../catalog.js');
 
 const Y = 2026;
 const co = (ventas, empleados, anios, extra = {}) => ({ ventas, empleados, fundacion: Y - anios, ...extra });
@@ -41,11 +40,11 @@ test('cambiar pesos renormaliza a 100', () => {
 });
 
 test('señales suman sólo si tienen peso', () => {
-  const c = co(10e6, 30, 30, { signals: { sucesion: 'sin_sucesor', edadPropietario: 66 } });
+  const c = co(10e6, 30, 30, { signals: { edadPropietario: 66, familiar: true } });
   const base = score(c).score;
   const cfg = S.mergeConfig({ signals: { peso: 20 } });
   assert.notEqual(score(c, cfg).score, base);
-  assert.deepEqual(score(c).signals.length, 2);
+  assert.equal(score(c).signals.length, 2);
 });
 
 test('plan de contacto: email verificado > LinkedIn > teléfono', () => {
@@ -59,8 +58,36 @@ test('plantillas: variables desconocidas quedan visibles', () => {
   assert.equal(S.renderTemplate('Hola {{nombre}} de {{empresa}}', { nombre: 'Ana' }), 'Hola Ana de [empresa]');
 });
 
-test('demo determinista y marcado como demo', () => {
-  const a = C.generateDemo(['28', '08'], 50), b = C.generateDemo(['28', '08'], 50);
-  assert.deepEqual(a.map(x => x.name), b.map(x => x.name));
-  assert.ok(a.every(x => x.demo && x.web.endsWith('.example')));
+test('sucesión: riesgo alto con hechos verificados', () => {
+  const r = S.assessSuccession({ edadPropietario: 67, anioNombramiento: 1992, organo: 'administrador_unico', segundaGeneracion: false, directivoExterno: false, nombramientosUltimos5: 0 }, Y);
+  assert.equal(r.estado, 'sin_sucesor');
+  assert.equal(r.confianza, 'alta');
+  assert.ok(r.riesgo >= 50);
+});
+
+test('sucesión: segunda generación en la dirección = relevo en curso', () => {
+  const r = S.assessSuccession({ edadPropietario: 67, anioNombramiento: 1992, organo: 'administrador_unico', segundaGeneracion: true }, Y);
+  assert.equal(r.estado, 'en_curso');
+});
+
+test('sucesión: sin hechos no se afirma nada', () => {
+  assert.equal(S.assessSuccession({}, Y).estado, 'desconocido');
+  assert.equal(S.assessSuccession({ edadPropietario: 70 }, Y).estado, 'desconocido', 'un solo hecho no basta');
+});
+
+test('sucesión: un hecho no verificado no cuenta como riesgo', () => {
+  const r = S.assessSuccession({ edadPropietario: 50, anioNombramiento: 2015, segundaGeneracion: null, directivoExterno: null }, Y);
+  assert.ok(!r.evidencias.some(e => /Ni segunda generación/.test(e.texto)));
+  assert.equal(r.estado, 'riesgo_bajo');
+});
+
+test('sucesión: lo confirmado por la empresa manda', () => {
+  assert.equal(S.assessSuccession({ edadPropietario: 70, anioNombramiento: 1980, sucesionConfirmada: 'resuelta' }, Y).estado, 'resuelta');
+});
+
+test('señales de scoring usan la evaluación de sucesión', () => {
+  const cfg = S.mergeConfig({ signals: { peso: 20 } });
+  const facts = { edadPropietario: 67, anioNombramiento: 1992, organo: 'administrador_unico', segundaGeneracion: false, directivoExterno: false, nombramientosUltimos5: 0 };
+  const r = score(co(10e6, 30, 30, { signals: facts }), cfg);
+  assert.ok(r.signals.includes('Sin sucesión identificada'));
 });

@@ -62,7 +62,7 @@ async function handlePost(req, res) {
   try {
     switch (a) {
       case 'save-companies': {
-        const list = (body.companies || []).slice(0, MAX_BATCH).filter(c => c && c.id && !c.demo);
+        const list = (body.companies || []).slice(0, MAX_BATCH).filter(c => c && c.id);
         await store.putCompanies(list);
         return res.status(200).json({ ok: true, saved: list.length });
       }

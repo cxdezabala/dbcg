@@ -128,7 +128,6 @@ pre.msg{white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.55
 .src{font-size:11.5px;color:var(--muted);word-break:break-all}
 .sl{display:grid;grid-template-columns:1fr 90px;gap:10px;align-items:center}
 input[type=range]{accent-color:var(--accent);width:100%}
-.demo-badge{font-size:10px;font-weight:800;letter-spacing:.06em;background:#fff4e0;color:#9a5b00;border-radius:5px;padding:1px 5px;margin-left:6px;vertical-align:middle}
 </style>
 </head>
 <body>
@@ -212,7 +211,9 @@ const FIELD_ALIASES = {
   telefono: ['telefono', 'tel', 'phone', 'numero de telefono'],
   emailGenerico: ['email', 'correo', 'e-mail', 'mail'],
   contacto: ['contacto', 'administrador', 'directivo', 'decisor'],
-  cargo: ['cargo', 'puesto']
+  cargo: ['cargo', 'puesto'],
+  anioNombramiento: ['fecha nombramiento', 'fecha de nombramiento', 'ano nombramiento', 'nombramiento'],
+  edadPropietario: ['edad administrador', 'edad del administrador', 'edad propietario']
 };
 function guessMapping(headers) {
   const m = {};
@@ -243,7 +244,7 @@ function defaultState() {
     templates: JSON.parse(JSON.stringify(C.TEMPLATES)),
     channelTemplates: JSON.parse(JSON.stringify(C.CHANNEL_TEMPLATES)),
     sender: { nombre: 'Constantino de Zabala', firma: 'Constantino de Zabala\nSocio Director · DBCG — Digital Business Consulting Group\nwww.dbcg.es', baja: 'Si prefiere no recibir más mensajes, responda «BAJA» y no volveremos a escribirle.', requireApproval: true },
-    companies: [], overrides: {}, enrollments: {}, suppressed: [], showDemo: true
+    companies: [], enrollments: {}, suppressed: []
   };
 }
 function loadState() {
@@ -251,6 +252,7 @@ function loadState() {
     const raw = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
     if (!raw) return defaultState();
     const d = defaultState();
+    delete raw.overrides; delete raw.showDemo;
     return { ...d, ...raw, config: S.mergeConfig(raw.config), sender: { ...d.sender, ...(raw.sender || {}) } };
   } catch { return defaultState(); }
 }
@@ -310,7 +312,7 @@ function App() {
     pending.current = setTimeout(() => {
       api('', { action: 'save-settings', settings: { config: st.config, templates: st.templates, channelTemplates: st.channelTemplates, sender: st.sender } }).catch(() => {});
       api('', { action: 'save-companies', companies: st.companies }).catch(() => {});
-      const ens = Object.values(st.enrollments).filter(e => !String(e.companyId).startsWith('demo-'));
+      const ens = Object.values(st.enrollments);
       api('', { action: 'save-enrollments', enrollments: ens }).catch(() => {});
     }, 1500);
   }, [st.config, st.templates, st.channelTemplates, st.sender, st.companies, st.enrollments, server.authed]);
@@ -322,18 +324,16 @@ function App() {
     return m;
   }, [geo]);
 
-  const demo = useMemo(() => geo ? C.generateDemo(geo.provinces.map(p => p.id), 900) : [], [geo]);
-
   // Empresas enriquecidas con scoring, nombres y plan de contacto.
   const companies = useMemo(() => {
-    const base = [...(st.showDemo ? demo.map(c => ({ ...c, ...(st.overrides[c.id] || {}) })) : []), ...st.companies];
-    return base.map(c => {
+    return st.companies.map(c => {
       const p = provById[c.provincia] || {};
       const sc = S.scoreCompany(c, st.config);
-      const servicio = (c.research && c.research.servicioSugerido) || C.suggestService(c);
-      return { ...c, provinciaNombre: p.name || c.provinciaNombre || '—', ccaa: p.ccaa || '—', sectorNombre: (SECTOR[c.sector] || {}).label || 'Sin clasificar', antiguedad: S.antiguedadDe(c), sc, plan: S.contactPlan(c), servicio, stage: (c.pipeline && c.pipeline.stage) || (st.enrollments[c.id] ? 'contactada' : (c.research ? 'investigada' : 'identificada')) };
+      const suc = S.assessSuccession(c.signals);
+      const servicio = (c.research && c.research.servicioSugerido) || C.suggestService(c, suc.estado);
+      return { ...c, suc, provinciaNombre: p.name || c.provinciaNombre || '—', ccaa: p.ccaa || '—', sectorNombre: (SECTOR[c.sector] || {}).label || 'Sin clasificar', antiguedad: S.antiguedadDe(c), sc, plan: S.contactPlan(c), servicio, stage: (c.pipeline && c.pipeline.stage) || (st.enrollments[c.id] ? 'contactada' : (c.research ? 'investigada' : 'identificada')) };
     });
-  }, [demo, st.companies, st.overrides, st.config, st.showDemo, st.enrollments, provById]);
+  }, [st.companies, st.config, st.enrollments, provById]);
 
   const filtered = useMemo(() => companies.filter(c => {
     const f = filters;
@@ -342,21 +342,16 @@ function App() {
     if (f.ccaa && c.ccaa !== f.ccaa) return false;
     if (f.provincia && c.provincia !== f.provincia) return false;
     if (f.tiers.length && !f.tiers.includes(c.sc.tier)) return false;
-    if (f.sucesion && (c.signals || {}).sucesion !== f.sucesion) return false;
+    if (f.sucesion && c.suc.estado !== f.sucesion) return false;
     if (f.canal && c.plan.canal !== f.canal) return false;
     if (f.etapa && c.stage !== f.etapa) return false;
     if (f.q && !norm(c.name + ' ' + c.provinciaNombre + ' ' + c.sectorNombre).includes(norm(f.q))) return false;
     return true;
   }), [companies, filters]);
 
-  // Mutaciones sobre una empresa: demo -> overrides locales; reales -> lista.
   const patchCompany = useCallback((id, patch) => update(s => {
-    if (String(id).startsWith('demo-')) {
-      const cur = s.overrides[id] || {};
-      return { ...s, overrides: { ...s.overrides, [id]: { ...cur, ...(typeof patch === 'function' ? patch({ ...demo.find(d => d.id === id), ...cur }) : patch) } } };
-    }
     return { ...s, companies: s.companies.map(c => c.id === id ? { ...c, ...(typeof patch === 'function' ? patch(c) : patch) } : c) };
-  }), [update, demo]);
+  }), [update]);
 
   const setStage = useCallback((id, stage) => patchCompany(id, c => ({ pipeline: { ...(c.pipeline || {}), stage, updatedAt: new Date().toISOString() } })), [patchCompany]);
 
@@ -395,17 +390,17 @@ function App() {
         ))}
         <div className="side-foot">
           {server.authed ? <>● Conectado como<br /><b style={{ color: '#fff' }}>{server.email}</b></> : <>○ Modo local (sin servidor)<br /><a style={{ color: '#c6bdfb' }} href="#" onClick={e => { e.preventDefault(); setView('fuentes'); }}>Conectar</a></>}
-          <div style={{ marginTop: 8 }}>{st.showDemo ? 'Datos demo visibles' : 'Sólo datos reales'} · {st.companies.length} reales</div>
+          <div style={{ marginTop: 8 }}>{st.companies.length} empresas reales en el radar</div>
         </div>
       </aside>
       <main className="main">
         <div className="top">
           <div><h1>{TITLES[view][0]}</h1><div className="sub">{TITLES[view][1]}</div></div>
           <div className="grow" />
-          {st.showDemo && <span className="tag warn" title="Los registros DEMO son sintéticos. Importa datos reales en Fuentes y ajustes.">Incluye datos DEMO sintéticos</span>}
           <input className="input" style={{ width: 230 }} placeholder="Buscar empresa, provincia…" value={filters.q} onChange={e => setFilters({ ...filters, q: e.target.value })} />
         </div>
         <div className="content">
+          {st.companies.length === 0 && view !== 'fuentes' && view !== 'criterios' && <div className="banner info"><span>ⓘ</span><div><b>El radar está vacío: Argos sólo trabaja con empresas reales.</b> Añádelas en «Fuentes y ajustes»: importando una exportación de SABI, eInforma o Axesor (cobertura completa del mercado), descubriéndolas con IA (con la fuente de cada dato) o dándolas de alta a mano. <a href="#" onClick={e => { e.preventDefault(); setView('fuentes'); }}>Ir a Fuentes y ajustes →</a></div></div>}
           {view === 'atlas' && <AtlasView ctx={ctx} />}
           {view === 'ranking' && <RankingView ctx={ctx} />}
           {view === 'contactos' && <ContactsView ctx={ctx} />}
@@ -441,7 +436,7 @@ function FilterPanel({ ctx, compact }) {
           <div className="chips">{['A', 'B', 'C'].map(t => <button key={t} className={'chip' + (f.tiers.includes(t) ? ' on' : '')} onClick={() => toggle('tiers', t)}>Tier {t}</button>)}</div></div>
         <div className="field"><label className="lbl">Sucesión</label>
           <select className="select" value={f.sucesion} onChange={e => set({ sucesion: e.target.value })}>
-            <option value="">Cualquiera</option><option value="sin_sucesor">Sin sucesión identificada</option><option value="en_curso">Relevo en curso</option><option value="resuelta">Resuelta</option><option value="desconocido">Desconocido</option></select></div>
+            <option value="">Cualquiera</option>{Object.entries(S.SUCESION_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
         <div className="field"><label className="lbl">Canal de contacto disponible</label>
           <select className="select" value={f.canal} onChange={e => set({ canal: e.target.value })}>
             <option value="">Cualquiera</option><option value="email">Email del decisor</option><option value="linkedin">LinkedIn del decisor</option><option value="telefono">Sólo teléfono / genérico</option><option value="investigar">Sin contacto</option></select></div>
@@ -501,7 +496,7 @@ function AtlasView({ ctx }) {
       const a = m[c.provincia] || (m[c.provincia] = { count: 0, a: 0, sum: 0, ventas: 0, sinSuc: 0 });
       a.count++; a.sum += c.sc.score; a.ventas += c.ventas || 0;
       if (c.sc.tier === 'A') a.a++;
-      if ((c.signals || {}).sucesion === 'sin_sucesor') a.sinSuc++;
+      if (c.suc.estado === 'sin_sucesor') a.sinSuc++;
     });
     Object.values(m).forEach(a => { a.avg = a.count ? a.sum / a.count : 0; });
     const metricKey = { count: 'count', a: 'a', avg: 'avg', ventas: 'ventas', sinSuc: 'sinSuc' }[metric];
@@ -512,7 +507,7 @@ function AtlasView({ ctx }) {
   const total = filtered.length;
   const tierA = filtered.filter(c => c.sc.tier === 'A').length;
   const ventas = filtered.reduce((s, c) => s + (c.ventas || 0), 0);
-  const sinSuc = filtered.filter(c => (c.signals || {}).sucesion === 'sin_sucesor').length;
+  const sinSuc = filtered.filter(c => c.suc.estado === 'sin_sucesor').length;
   const conEmail = filtered.filter(c => c.plan.canal === 'email').length;
   const bySector = C.SECTORS.map(s => ({ ...s, n: filtered.filter(c => c.sector === s.id).length })).sort((a, b) => b.n - a.n);
   const maxSec = Math.max(1, ...bySector.map(s => s.n));
@@ -542,7 +537,7 @@ function AtlasView({ ctx }) {
               {selList.map(c => (
                 <div key={c.id} className="row" style={{ padding: '8px 4px', borderBottom: '1px solid var(--line-2)', cursor: 'pointer' }} onClick={() => setOpenId(c.id)}>
                   <span className={'tier tier-' + (c.sc.tier || 'x')}>{c.sc.tier || '–'}</span>
-                  <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}{c.demo && <span className="demo-badge">DEMO</span>}</div>
+                  <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</div>
                     <div className="xs muted">{c.sectorNombre} · {c.provinciaNombre} · {fmtM(c.ventas)} · {c.empleados} emp.</div></div>
                   <b>{c.sc.score.toFixed(0)}</b>
                 </div>
@@ -581,7 +576,7 @@ function AtlasView({ ctx }) {
 
 // ---------- Ranking ----------
 function exportCSV(rows) {
-  const cols = [['Empresa', c => c.name], ['CIF', c => c.cif], ['Sector', c => c.sectorNombre], ['Provincia', c => c.provinciaNombre], ['CCAA', c => c.ccaa], ['Fundación', c => c.fundacion], ['Ventas', c => c.ventas], ['Empleados', c => c.empleados], ['Score', c => c.sc.score], ['Tier', c => c.sc.tier], ['Sucesión', c => (c.signals || {}).sucesion], ['Canal', c => c.plan.label], ['Decisor', c => (c.plan.contacto || {}).nombre], ['Email', c => (c.plan.contacto || {}).email], ['Teléfono', c => c.telefono], ['Web', c => c.web], ['Servicio sugerido', c => SERVICE[c.servicio].label], ['Etapa', c => STAGE[c.stage].label], ['Demo', c => c.demo ? 'sí' : 'no']];
+  const cols = [['Empresa', c => c.name], ['CIF', c => c.cif], ['Sector', c => c.sectorNombre], ['Provincia', c => c.provinciaNombre], ['CCAA', c => c.ccaa], ['Fundación', c => c.fundacion], ['Ventas', c => c.ventas], ['Empleados', c => c.empleados], ['Score', c => c.sc.score], ['Tier', c => c.sc.tier], ['Sucesión', c => c.suc.label], ['Riesgo sucesión', c => c.suc.riesgo], ['Confianza sucesión', c => c.suc.confianza], ['Canal', c => c.plan.label], ['Decisor', c => (c.plan.contacto || {}).nombre], ['Email', c => (c.plan.contacto || {}).email], ['Teléfono', c => c.telefono], ['Web', c => c.web], ['Servicio sugerido', c => SERVICE[c.servicio].label], ['Etapa', c => STAGE[c.stage].label]];
   const esc = v => { const s = v == null ? '' : String(v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const csv = '\ufeff' + [cols.map(c => c[0]).join(';'), ...rows.map(r => cols.map(c => esc(c[1](r))).join(';'))].join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'argos-empresas.csv'; a.click();
@@ -624,7 +619,7 @@ function RankingView({ ctx }) {
                   <td onClick={e => e.stopPropagation()}><input type="checkbox" checked={selIds.includes(c.id)} onChange={e => setSelIds(e.target.checked ? [...selIds, c.id] : selIds.filter(x => x !== c.id))} /></td>
                   <td className="num"><b>{c.sc.score.toFixed(1)}</b></td>
                   <td><span className={'tier tier-' + (c.sc.tier || 'x')}>{c.sc.tier || '–'}</span></td>
-                  <td style={{ maxWidth: 240 }}><b>{c.name}</b>{c.demo && <span className="demo-badge">DEMO</span>}{c.verificar && <span className="tag warn" style={{ marginLeft: 6 }}>por verificar</span>}</td>
+                  <td style={{ maxWidth: 240 }}><b>{c.name}</b>{c.verificar && <span className="tag warn" style={{ marginLeft: 6 }}>por verificar</span>}</td>
                   <td className="small">{c.sectorNombre}</td><td className="small">{c.provinciaNombre}</td>
                   <td className="num">{fmtM(c.ventas)}</td><td className="num">{c.empleados ?? '—'}</td><td className="num">{c.antiguedad ?? '—'}</td>
                   <td><SignalTags c={c} /></td>
@@ -645,8 +640,9 @@ function RankingView({ ctx }) {
 function SignalTags({ c }) {
   const s = c.signals || {};
   return <div className="row wrap" style={{ gap: 4 }}>
-    {s.sucesion === 'sin_sucesor' && <span className="tag bad">Sin sucesor</span>}
-    {s.sucesion === 'en_curso' && <span className="tag">Relevo en curso</span>}
+    {c.suc.estado === 'sin_sucesor' && <span className="tag bad" title={'Riesgo ' + c.suc.riesgo + '/100 · confianza ' + c.suc.confianza}>Sin sucesión identificada</span>}
+    {c.suc.estado === 'riesgo_moderado' && <span className="tag warn">Riesgo sucesión</span>}
+    {c.suc.estado === 'en_curso' && <span className="tag">Relevo en curso</span>}
     {s.edadPropietario >= 60 && <span className="tag warn">Prop. {s.edadPropietario}+</span>}
     {s.noticias && s.noticias.length > 0 && <span className="tag acc">Prensa</span>}
   </div>;
@@ -664,7 +660,7 @@ function messageVars(c, contact, s, serviceId) {
   const empresa = shortName(c.name);
   let gancho = c.research && c.research.gancho;
   if (!gancho) {
-    if (sig.sucesion === 'sin_sucesor' || sig.edadPropietario >= 60) gancho = `Llevan ${c.antiguedad} años construyendo ${empresa}, y a esa altura muchas empresas familiares se preguntan cómo y cuándo preparar el relevo sin poner en riesgo lo conseguido.`;
+    if (c.suc.estado === 'sin_sucesor' || c.suc.estado === 'riesgo_moderado' || sig.edadPropietario >= 60) gancho = `Llevan ${c.antiguedad} años construyendo ${empresa}, y a esa altura muchas empresas familiares se preguntan cómo y cuándo preparar el relevo sin poner en riesgo lo conseguido.`;
     else if (sig.noticias && sig.noticias.length) gancho = `He visto la noticia reciente sobre ${empresa} («${sig.noticias[0].titulo}») y me ha parecido un buen momento para escribirle.`;
     else gancho = `Una empresa de ${c.antiguedad} años en ${c.provinciaNombre} con ${c.empleados} personas tiene mucho valor construido; nuestro trabajo es ayudar a protegerlo y hacerlo crecer.`;
   }
@@ -722,7 +718,7 @@ function CompanyDrawer({ ctx, c, onClose }) {
           <div className="row" style={{ alignItems: 'flex-start' }}>
             <span className={'tier tier-' + (c.sc.tier || 'x')} style={{ width: 40, height: 40, fontSize: 18, borderRadius: 11 }}>{c.sc.tier || '–'}</span>
             <div style={{ flex: 1 }}>
-              <h2 style={{ fontSize: 19 }}>{c.name}{c.demo && <span className="demo-badge">DEMO</span>}</h2>
+              <h2 style={{ fontSize: 19 }}>{c.name}</h2>
               <div className="muted small">{c.sectorNombre} · {c.municipio ? c.municipio + ', ' : ''}{c.provinciaNombre} ({c.ccaa}){c.cif ? ' · ' + c.cif : ''}</div>
             </div>
             <div style={{ textAlign: 'right' }}><div className="score-big">{c.sc.score.toFixed(1)}</div><div className="xs muted">score / 100</div></div>
@@ -769,13 +765,13 @@ function DrawerSummary({ ctx, c }) {
         <div>Propietario/a principal: <b>{s.propietario || '—'}</b></div>
         <div>Edad: <b>{s.edadPropietario ? s.edadPropietario + ' años' : '—'}</b></div>
         <div>Empresa familiar: <b>{s.familiar ? 'Sí' : s.familiar === false ? 'No' : '—'}</b></div>
-        <div>Sucesión: <b>{{ sin_sucesor: 'Sin sucesión identificada', en_curso: 'Relevo en curso', resuelta: 'Resuelta', desconocido: 'Desconocida' }[s.sucesion] || '—'}</b></div>
-        {s.sucesionEvidencia && <div className="muted xs">{s.sucesionEvidencia}</div>}
+        <div>Administrador principal: <b>{s.administradorPrincipal || '—'}</b>{s.anioNombramiento ? ' desde ' + s.anioNombramiento : ''}</div>
       </div></div>
       <div className="card"><div className="card-h"><h3>Debilidades y retos</h3></div><div className="card-b small">
         {(s.debilidades || []).length ? <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>{s.debilidades.map((d, i) => <li key={i}>{d}</li>)}</ul> : <span className="muted">Sin datos. Lanza la investigación IA.</span>}
       </div></div>
     </div>
+    <SuccessionCard ctx={ctx} c={c} />
     <div className="card"><div className="card-h"><h3>Contacto y web</h3></div><div className="card-b small" style={{ lineHeight: 1.8 }}>
       <div>Web: {c.web ? <a href={c.web} target="_blank" rel="noopener">{c.web}</a> : '—'}</div>
       <div>Teléfono: <b>{c.telefono || '—'}</b> · Email genérico: <b>{c.emailGenerico || '—'}</b></div>
@@ -788,6 +784,45 @@ function DrawerSummary({ ctx, c }) {
       {(c.fuentes || []).map((f, i) => <div key={i} className="src">{f.tipo}{f.detalle ? ': ' + f.detalle : ''}{f.url && <> · <a href={f.url} target="_blank" rel="noopener">{f.url}</a></>}</div>)}
     </div></div>
   </>;
+}
+
+// Evaluación de sucesión: estado, riesgo, confianza y las evidencias que lo
+// explican, más los hechos editables a mano (p. ej. tras consultar el BORME o
+// hablar con la empresa) y la confirmación directa de la propiedad.
+function SuccessionCard({ ctx, c }) {
+  const s = c.signals || {};
+  const a = c.suc;
+  const [edit, setEdit] = useState(false);
+  const set = p => ctx.patchCompany(c.id, x => ({ signals: { ...(x.signals || {}), ...p } }));
+  const tri = v => v === true ? 'si' : v === false ? 'no' : '';
+  const fromTri = v => v === 'si' ? true : v === 'no' ? false : null;
+  const num = v => v === '' ? null : Number(v);
+  const cls = { sin_sucesor: 'bad', riesgo_moderado: 'warn', en_curso: 'acc', resuelta: 'good', riesgo_bajo: 'good', desconocido: '' }[a.estado];
+  return <div className="card"><div className="card-h"><h3>Sucesión</h3><span className={'tag ' + cls}>{a.label}</span>
+    {a.riesgo != null && <span className="hint">riesgo {a.riesgo}/100 · confianza {a.confianza}</span>}<div style={{ flex: 1 }} />
+    <button className="btn btn-g btn-sm" onClick={() => setEdit(!edit)}>{edit ? 'Cerrar' : 'Editar hechos'}</button></div>
+    <div className="card-b small">
+      {a.riesgo != null && <div className="bar" style={{ marginBottom: 12 }}><i style={{ width: a.riesgo + '%', background: a.riesgo >= 50 ? 'var(--bad)' : a.riesgo >= 25 ? '#c2791b' : 'var(--good)' }} /></div>}
+      {a.evidencias.length === 0 && <div className="muted">Aún no hay hechos verificados. Lanza la investigación IA o introdúcelos a mano.</div>}
+      {a.evidencias.map((e, i) => <div key={i} className="row" style={{ padding: '3px 0', alignItems: 'flex-start' }}>
+        <b style={{ width: 34, color: e.tipo === 'riesgo' ? 'var(--bad)' : e.tipo === 'relevo' || e.tipo === 'resuelta' ? 'var(--good)' : 'var(--muted)' }}>{e.tipo === 'riesgo' ? '+' + e.puntos : e.tipo === 'relevo' ? '−' + e.puntos : '·'}</b><span>{e.texto}</span></div>)}
+      {a.faltan.length > 0 && <div className="xs muted" style={{ marginTop: 8 }}>Sin verificar: {a.faltan.join(' · ')}.</div>}
+      {(s.sucesionEvidencias || []).length > 0 && <div style={{ marginTop: 8 }}>{s.sucesionEvidencias.map((e, i) => <div key={i} className="src">{e.hecho}{e.url && <> · <a href={e.url} target="_blank" rel="noopener">{e.url}</a></>}</div>)}</div>}
+      {edit && <div className="grid g-3" style={{ gap: 10, marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--line-2)' }}>
+        <div><label className="lbl">Administrador principal</label><input className="input" value={s.administradorPrincipal || ''} onChange={e => set({ administradorPrincipal: e.target.value })} /></div>
+        <div><label className="lbl">Órgano de administración</label><select className="select" value={s.organo || ''} onChange={e => set({ organo: e.target.value || null })}><option value="">No verificado</option><option value="administrador_unico">Administrador único</option><option value="solidarios">Administradores solidarios</option><option value="mancomunados">Administradores mancomunados</option><option value="consejo">Consejo de administración</option></select></div>
+        <div><label className="lbl">Año de nombramiento (BORME)</label><input type="number" className="input" value={s.anioNombramiento ?? ''} onChange={e => set({ anioNombramiento: num(e.target.value) })} /></div>
+        <div><label className="lbl">Edad de la propiedad</label><input type="number" className="input" value={s.edadPropietario ?? ''} onChange={e => set({ edadPropietario: num(e.target.value) })} /></div>
+        <div><label className="lbl">La edad es…</label><select className="select" value={s.edadFuente || ''} onChange={e => set({ edadFuente: e.target.value || null })}><option value="">—</option><option value="publicada">Publicada</option><option value="estimada">Estimada</option></select></div>
+        <div><label className="lbl">Nombramientos nuevos en BORME (5 años)</label><input type="number" min="0" className="input" value={s.nombramientosUltimos5 ?? ''} onChange={e => set({ nombramientosUltimos5: num(e.target.value) })} /></div>
+        <div><label className="lbl">Segunda generación en la dirección</label><select className="select" value={tri(s.segundaGeneracion)} onChange={e => set({ segundaGeneracion: fromTri(e.target.value) })}><option value="">No verificado</option><option value="si">Sí</option><option value="no">No</option></select></div>
+        <div><label className="lbl">DG/CEO profesional no propietario</label><select className="select" value={tri(s.directivoExterno)} onChange={e => set({ directivoExterno: fromTri(e.target.value) })}><option value="">No verificado</option><option value="si">Sí</option><option value="no">No</option></select></div>
+        <div><label className="lbl">Confirmado por la empresa</label><select className="select" value={s.sucesionConfirmada || ''} onChange={e => set({ sucesionConfirmada: e.target.value || null })}><option value="">No confirmado (usar la regla)</option><option value="sin_sucesor">No tiene sucesión</option><option value="en_curso">Relevo en curso</option><option value="resuelta">Resuelta</option></select></div>
+        <label className="row"><input type="checkbox" checked={!!s.senalVenta} onChange={e => set({ senalVenta: e.target.checked })} /> Señal pública de venta o búsqueda de relevo</label>
+        <label className="row"><input type="checkbox" checked={!!s.protocoloFamiliar} onChange={e => set({ protocoloFamiliar: e.target.checked })} /> Protocolo familiar</label>
+        <label className="row"><input type="checkbox" checked={!!s.operacionCapital} onChange={e => set({ operacionCapital: e.target.checked })} /> Entrada de inversor o venta realizada</label>
+      </div>}
+    </div></div>;
 }
 
 function DrawerContacts({ ctx, c }) {
@@ -828,17 +863,17 @@ function DrawerContacts({ ctx, c }) {
               </div>
               <div className="src">Fuente: {d.fuente || '—'}</div>
             </div>
-            {d.email && server.connectors && server.connectors.hunter && !c.demo && <button className="btn btn-s btn-sm" onClick={() => verify(d, i)}>Verificar</button>}
+            {d.email && server.connectors && server.connectors.hunter && <button className="btn btn-s btn-sm" onClick={() => verify(d, i)}>Verificar</button>}
             <button className="btn btn-g btn-sm" onClick={() => patchCompany(c.id, x => ({ decisionMakers: x.decisionMakers.filter((_, j) => j !== i) }))}>Quitar</button>
           </div>))}
       </div></div>
     <div className="card"><div className="card-h"><h3>Buscar contactos</h3></div><div className="card-b">
       <div className="row wrap" style={{ gap: 8 }}>
-        <button className="btn btn-p" disabled={!can || busy || c.demo || !c.web} onClick={search}>{busy ? <span className="spin" /> : '⌕'} Buscar en Hunter / Apollo</button>
+        <button className="btn btn-p" disabled={!can || busy || !c.web} onClick={search}>{busy ? <span className="spin" /> : '⌕'} Buscar en Hunter / Apollo</button>
         <a className="btn btn-s" href={liSearch} target="_blank" rel="noopener">Buscar en LinkedIn ↗</a>
         <a className="btn btn-s" href={gSearch} target="_blank" rel="noopener">Perfiles indexados (Google) ↗</a>
       </div>
-      {!can && <div className="xs muted" style={{ marginTop: 8 }}>Para buscar emails publicados conecta el servidor y configura HUNTER_API_KEY (y opcionalmente APOLLO_API_KEY). {c.demo && 'Las empresas DEMO no son reales.'}</div>}
+      {!can && <div className="xs muted" style={{ marginTop: 8 }}>Para buscar emails publicados conecta el servidor y configura HUNTER_API_KEY (y opcionalmente APOLLO_API_KEY).</div>}
       {can && !c.web && <div className="xs muted" style={{ marginTop: 8 }}>Añade la web de la empresa (o lanza la investigación IA) para buscar por dominio.</div>}
       {found && <div style={{ marginTop: 12 }}>
         {found.errores.map((e, i) => <div key={i} className="banner warn" style={{ marginBottom: 6 }}>{e}</div>)}
@@ -861,6 +896,26 @@ function DrawerContacts({ ctx, c }) {
   </>;
 }
 
+// Traduce los hechos de sucesión que devuelve la investigación IA a los campos
+// que evalúa ArgosScoring.assessSuccession. "no_verificado" queda en null: un
+// hecho no encontrado nunca cuenta como riesgo.
+function successionFacts(h, prev) {
+  if (!h) return {};
+  const tri = v => v === 'si' ? true : v === 'no' ? false : null;
+  return {
+    administradorPrincipal: h.administradorPrincipal || prev.administradorPrincipal || '',
+    organo: h.organo && h.organo !== 'no_verificado' ? h.organo : (prev.organo || null),
+    anioNombramiento: h.anioNombramiento ?? prev.anioNombramiento ?? null,
+    edadPropietario: h.edadPropietario ?? prev.edadPropietario ?? null,
+    edadFuente: h.edadPropietario != null ? h.edadFuente : (prev.edadFuente || null),
+    segundaGeneracion: tri(h.segundaGeneracion) ?? prev.segundaGeneracion ?? null,
+    directivoExterno: tri(h.directivoExterno) ?? prev.directivoExterno ?? null,
+    nombramientosUltimos5: h.nombramientosUltimos5 ?? prev.nombramientosUltimos5 ?? null,
+    senalVenta: !!h.senalVenta, protocoloFamiliar: !!h.protocoloFamiliar, operacionCapital: !!h.operacionCapital,
+    sucesionEvidencias: h.evidencias || []
+  };
+}
+
 function applyResearch(c, r) {
   const d = r.datos || {};
   const patch = { research: r, verificar: false };
@@ -871,11 +926,9 @@ function applyResearch(c, r) {
   const owner = (r.propietarios || [])[0];
   patch.signals = {
     ...(c.signals || {}),
-    sucesion: r.sucesion ? r.sucesion.estado : (c.signals || {}).sucesion,
-    sucesionEvidencia: r.sucesion ? r.sucesion.evidencia : '',
+    ...successionFacts(r.sucesion, c.signals || {}),
     familiar: r.familiar,
     propietario: owner ? owner.nombre : (c.signals || {}).propietario,
-    edadPropietario: owner && owner.edadEstimada ? owner.edadEstimada : (c.signals || {}).edadPropietario,
     debilidades: r.debilidades || [],
     oportunidades: r.oportunidades || [],
     noticias: (r.noticias || []).map(n => ({ titulo: n.titulo, fecha: n.fecha, url: n.url }))
@@ -906,14 +959,14 @@ function DrawerResearch({ ctx, c }) {
   };
   return <>
     <div className="banner info"><span>🔎</span><div>La IA consulta fuentes públicas (web corporativa, BORME, rankings con datos del Registro Mercantil, prensa, perfiles indexados) y devuelve cada dato con su URL. Nunca deduce emails: sólo los marca si están publicados. Revisa siempre las fuentes antes de actuar.</div></div>
-    <div className="row"><button className="btn btn-p" disabled={!can || busy || c.demo} onClick={run}>{busy ? <><span className="spin" /> Investigando (1-3 min)…</> : (r ? 'Volver a investigar' : 'Investigar con IA')}</button>
+    <div className="row"><button className="btn btn-p" disabled={!can || busy} onClick={run}>{busy ? <><span className="spin" /> Investigando (1-3 min)…</> : (r ? 'Volver a investigar' : 'Investigar con IA')}</button>
       {!can && <span className="small muted">Requiere servidor conectado con ANTHROPIC_API_KEY.</span>}
-      {c.demo && <span className="small muted">Las empresas DEMO son sintéticas: importa o descubre empresas reales.</span>}</div>
+</div>
     {r && <>
       <div className="card"><div className="card-h"><h3>Resumen</h3><span className="hint">{new Date(r.investigadoEn).toLocaleString('es-ES')} · {r.modelo}</span></div><div className="card-b small" style={{ lineHeight: 1.6 }}>{r.resumen}</div></div>
       <div className="grid g-2">
         <div className="card"><div className="card-h"><h3>Propietarios</h3></div><div className="card-b small">{(r.propietarios || []).map((p, i) => <div key={i} style={{ marginBottom: 6 }}><b>{p.nombre}</b> · {p.cargo}{p.participacion ? ' · ' + p.participacion : ''}{p.edadEstimada ? ' · ~' + p.edadEstimada + ' años' : ''}<div className="src">{p.fuente}</div></div>)}{!(r.propietarios || []).length && <span className="muted">No encontrados</span>}</div></div>
-        <div className="card"><div className="card-h"><h3>Sucesión</h3></div><div className="card-b small"><b>{r.sucesion && r.sucesion.estado}</b><div className="muted" style={{ marginTop: 4 }}>{r.sucesion && r.sucesion.evidencia}</div></div></div>
+        <div className="card"><div className="card-h"><h3>Sucesión</h3></div><div className="card-b small"><b>{c.suc.label}</b>{c.suc.riesgo != null && <span className="muted"> · riesgo {c.suc.riesgo}/100 · confianza {c.suc.confianza}</span>}<div className="muted xs" style={{ marginTop: 4 }}>Detalle y evidencias en la pestaña Resumen.</div></div></div>
       </div>
       <div className="grid g-2">
         <div className="card"><div className="card-h"><h3>Debilidades</h3></div><div className="card-b small"><ul style={{ margin: 0, paddingLeft: 18 }}>{(r.debilidades || []).map((d, i) => <li key={i}>{d}</li>)}</ul></div></div>
@@ -932,7 +985,7 @@ function StepActions({ ctx, c, en, step, onChange }) {
   const copy = () => { navigator.clipboard.writeText((step.asunto ? 'Asunto: ' + step.asunto + '\n\n' : '') + step.cuerpo); notify('Copiado'); };
   const to = step.generico ? (c.emailGenerico || en.contactEmail) : en.contactEmail;
   const suppressed = to && st.suppressed.includes(to.toLowerCase());
-  const canSend = server.authed && server.connectors && server.connectors.resend && !c.demo && to && !suppressed;
+  const canSend = server.authed && server.connectors && server.connectors.resend && to && !suppressed;
   const send = async () => {
     setBusy(true);
     try { await api('', { action: 'send-email', to, subject: step.asunto, text: step.cuerpo, companyId: c.id }); onChange({ status: 'enviado', sentAt: new Date().toISOString() }); notify('Email enviado'); }
@@ -1004,7 +1057,7 @@ function DrawerSequence({ ctx, c }) {
   return <>
     <div className="card"><div className="card-b row wrap" style={{ gap: 14 }}>
       <div style={{ flex: 1 }}><b>{SERVICE[en.servicio].label}</b><div className="small muted">{en.contactName || 'Sin decisor nominal'} {en.contactEmail ? '· ' + en.contactEmail : ''} · canal {en.canal}</div></div>
-      <label className="row small"><input type="checkbox" checked={en.autoSend} disabled={c.demo} onChange={e => patchEn({ autoSend: e.target.checked })} /> Envío automático (cron diario)</label>
+      <label className="row small"><input type="checkbox" checked={en.autoSend} onChange={e => patchEn({ autoSend: e.target.checked })} /> Envío automático (cron diario)</label>
       <label className="row small"><input type="checkbox" checked={en.requireApproval} onChange={e => patchEn({ requireApproval: e.target.checked })} /> Requiere aprobación</label>
       <button className="btn btn-s btn-sm" onClick={() => { patchEn({ replied: true, paused: true }); ctx.setStage(c.id, 'conversacion'); notify('Marcada como respondida: secuencia detenida'); }}>Respondió</button>
       <button className="btn btn-s btn-sm" onClick={() => patchEn({ paused: !en.paused })}>{en.paused ? 'Reanudar' : 'Pausar'}</button>
@@ -1027,7 +1080,7 @@ function DrawerSequence({ ctx, c }) {
             </div> : <pre className="msg">{s.asunto ? 'Asunto: ' + s.asunto + '\n\n' : ''}{s.cuerpo}</pre>}
             {!done && <div className="row" style={{ marginTop: 6, gap: 6 }}>
               <button className="btn btn-g btn-sm" onClick={() => setEdit(edit === s.id ? null : s.id)}>Editar</button>
-              {s.canal === 'email' && server.authed && server.connectors && server.connectors.anthropic && !c.demo && <button className="btn btn-g btn-sm" disabled={busy === s.id} onClick={() => personalize(s)}>{busy === s.id ? <span className="spin" /> : '✦'} Personalizar con IA</button>}
+              {s.canal === 'email' && server.authed && server.connectors && server.connectors.anthropic && <button className="btn btn-g btn-sm" disabled={busy === s.id} onClick={() => personalize(s)}>{busy === s.id ? <span className="spin" /> : '✦'} Personalizar con IA</button>}
             </div>}
           </div>
           <StepActions ctx={ctx} c={c} en={en} step={s} onChange={p => onStep(s, p)} />
@@ -1065,7 +1118,7 @@ function ContactsView({ ctx }) {
         <div style={{ maxHeight: 360, overflow: 'auto' }}><table className="table"><tbody>
           {by(k).slice(0, 60).map(c => <tr key={c.id} className="click" onClick={() => setOpenId(c.id)}>
             <td><span className={'tier tier-' + (c.sc.tier || 'x')}>{c.sc.tier || '–'}</span></td>
-            <td><b>{shortName(c.name)}</b>{c.demo && <span className="demo-badge">DEMO</span>}<div className="xs muted">{c.provinciaNombre}</div></td>
+            <td><b>{shortName(c.name)}</b><div className="xs muted">{c.provinciaNombre}</div></td>
             <td className="small">{c.plan.contacto ? <>{c.plan.contacto.nombre}<div className="xs muted">{c.plan.contacto.cargo}</div></> : <span className="muted">{c.telefono || c.emailGenerico || '—'}</span>}</td>
             <td className="num"><b>{c.sc.score.toFixed(0)}</b></td></tr>)}
         </tbody></table></div></div>)}
@@ -1090,7 +1143,7 @@ function TaskRow({ ctx, c, en, s }) {
   return <div className="step">
     <div className="dot due">{{ email: '✉', linkedin: 'in', telefono: '☏' }[s.canal]}</div>
     <div style={{ minWidth: 0 }}>
-      <div className="row"><b style={{ cursor: 'pointer' }} onClick={() => ctx.setOpenId(c.id)}>{shortName(c.name)}</b>{c.demo && <span className="demo-badge">DEMO</span>}<span className="muted small">· {s.nombre}</span><span className={'tier tier-' + (c.sc.tier || 'x')} style={{ width: 20, height: 20, fontSize: 11 }}>{c.sc.tier}</span></div>
+      <div className="row"><b style={{ cursor: 'pointer' }} onClick={() => ctx.setOpenId(c.id)}>{shortName(c.name)}</b><span className="muted small">· {s.nombre}</span><span className={'tier tier-' + (c.sc.tier || 'x')} style={{ width: 20, height: 20, fontSize: 11 }}>{c.sc.tier}</span></div>
       <div className="xs muted">{en.contactName || 'Dirección General'} {en.contactEmail ? '· ' + en.contactEmail : ''} {s.telefono ? '· ' + s.telefono : ''} · vence {new Date(s.due).toLocaleDateString('es-ES')}</div>
       <button className="btn btn-g btn-sm" style={{ paddingLeft: 0 }} onClick={() => setOpen(!open)}>{open ? 'Ocultar mensaje' : 'Ver mensaje'}</button>
       {open && <pre className="msg">{s.asunto ? 'Asunto: ' + s.asunto + '\n\n' : ''}{s.cuerpo}</pre>}
@@ -1133,7 +1186,7 @@ function ActiveSequences({ ctx }) {
           const c = byId[en.companyId]; const done = en.steps.filter(s => ['enviado', 'hecho', 'omitido'].includes(s.status)).length;
           const next = en.steps.find(s => !['enviado', 'hecho', 'omitido'].includes(s.status));
           return <tr key={en.companyId} className="click" onClick={() => setOpenId(c.id)}>
-            <td><b>{shortName(c.name)}</b>{c.demo && <span className="demo-badge">DEMO</span>}<div className="xs muted">{en.contactName}</div></td>
+            <td><b>{shortName(c.name)}</b><div className="xs muted">{en.contactName}</div></td>
             <td className="small">{SERVICE[en.servicio].corto}</td><td><span className="tag">{en.canal}</span></td>
             <td style={{ width: 140 }}><div className="bar"><i style={{ width: (done / en.steps.length * 100) + '%' }} /></div><div className="xs muted">{done}/{en.steps.length}</div></td>
             <td className="small">{next ? next.nombre + ' · ' + new Date(next.due).toLocaleDateString('es-ES') : '—'}</td>
@@ -1265,6 +1318,7 @@ function CriteriaView({ ctx }) {
         <div className="xs muted">Recomendado para DBCG: 10-20 puntos de peso, para subir empresas sin sucesión resuelta.</div>
       </div></div>
     </div>
+    <SuccessionMethod />
     <div className="grid g-2">
       <div className="card"><div className="card-h"><h3>Umbrales de prioridad</h3></div><div className="card-b grid g-2" style={{ gap: 10 }}>
         <div><label className="lbl">Tier A desde</label><input type="number" className="input" value={cfg.tiers.A} onChange={e => update(s => ({ ...s, config: { ...s.config, tiers: { ...s.config.tiers, A: +e.target.value } } }))} /></div>
@@ -1281,6 +1335,36 @@ function CriteriaView({ ctx }) {
   </>;
 }
 
+// Explicación de la regla de sucesión (la misma que aplica assessSuccession).
+function SuccessionMethod() {
+  const rows = [
+    ['+30 / +20 / +10', 'Edad de la propiedad: 65+ / 60-64 / 55-59 años', 'Entrevistas, biografías, LinkedIn (estimada si se deduce de un dato concreto)'],
+    ['+25 / +15', 'Mismo administrador principal desde hace 25+ / 15+ años', 'BORME: fecha de nombramiento'],
+    ['+10', 'Administrador único (persona física)', 'BORME / Registro Mercantil'],
+    ['+15', 'Ni segunda generación ni DG profesional en la dirección', 'Web corporativa, LinkedIn, BORME'],
+    ['+10', 'Ningún nombramiento ni apoderamiento nuevo en 5 años', 'BORME'],
+    ['+25', 'Señal pública de venta o búsqueda de socio/relevo', 'Prensa, plataformas de compraventa de empresas'],
+    ['−35', 'Segunda generación con cargo directivo o de consejero', 'BORME, web, LinkedIn'],
+    ['−25', 'DG/CEO profesional no propietario', 'BORME, web, LinkedIn'],
+    ['−15 / −10', 'Nombramiento del administrador en los últimos 5 años / nombramientos nuevos', 'BORME'],
+    ['−15', 'Protocolo familiar publicado', 'Prensa, web'],
+  ];
+  return <div className="card"><div className="card-h"><h3>Cómo se define «sin sucesión identificada»</h3><span className="hint">regla transparente; cada hecho lleva su fuente</span></div><div className="card-b small" style={{ lineHeight: 1.6 }}>
+    <p style={{ marginTop: 0 }}>Ningún registro público dice si una empresa tiene sucesor. Argos lo infiere de <b>hechos verificables</b> y suma un <b>riesgo de 0 a 100</b>. Un hecho no verificado no suma ni resta: baja la confianza.</p>
+    <table className="table"><thead><tr><th>Puntos</th><th>Hecho</th><th>Dónde se verifica</th></tr></thead><tbody>
+      {rows.map((x, i) => <tr key={i}><td><b style={{ color: x[0].startsWith('−') ? 'var(--good)' : 'var(--bad)' }}>{x[0]}</b></td><td>{x[1]}</td><td className="muted">{x[2]}</td></tr>)}
+    </tbody></table>
+    <ul style={{ margin: '12px 0 0', paddingLeft: 18 }}>
+      <li><b>Sin sucesión identificada:</b> riesgo ≥ 50 y ninguna evidencia fuerte de relevo.</li>
+      <li><b>Riesgo moderado:</b> riesgo 25-49. <b>Sin señales de riesgo:</b> menos de 25.</li>
+      <li><b>Relevo en curso:</b> evidencias de relevo que suman 25 o más (segunda generación o DG profesional). <b>Resuelta:</b> entrada de inversor o venta ya realizada.</li>
+      <li><b>Datos insuficientes:</b> menos de dos hechos verificados. Confianza alta con 4+ hechos, media con 2-3.</li>
+      <li>Lo que la empresa confirme en una conversación sustituye a la regla.</li>
+    </ul>
+    <p className="muted" style={{ marginBottom: 0 }}>«Sin sucesión identificada» significa que no hay ninguna evidencia pública de relevo y sí señales de riesgo. Es una hipótesis para abrir conversación, no una afirmación para usar en el mensaje.</p>
+  </div></div>;
+}
+
 // ---------- Fuentes y ajustes ----------
 function SourcesView({ ctx }) {
   const { st, update, server, refreshServer, notify } = ctx;
@@ -1288,16 +1372,16 @@ function SourcesView({ ctx }) {
     <div className="grid g-2">
       <ServerCard ctx={ctx} />
       <div className="card"><div className="card-h"><h3>Universo de datos</h3></div><div className="card-b small" style={{ lineHeight: 1.6 }}>
-        <div><b>{st.companies.length}</b> empresas reales (importadas o descubiertas) · <b>{st.showDemo ? 900 : 0}</b> DEMO</div>
-        <label className="row" style={{ marginTop: 8 }}><input type="checkbox" checked={st.showDemo} onChange={e => update({ showDemo: e.target.checked })} /> Mostrar empresas DEMO (sintéticas)</label>
+        <div><b>{st.companies.length}</b> empresas reales (importadas o descubiertas). Argos no contiene datos inventados: cada empresa entra por importación, descubrimiento con fuente o alta manual.</div>
         <div className="row" style={{ marginTop: 10 }}>
           <button className="btn btn-s btn-sm" onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ companies: st.companies, enrollments: st.enrollments, config: st.config, templates: st.templates }, null, 1)], { type: 'application/json' })); a.download = 'argos-backup.json'; a.click(); }}>Copia de seguridad</button>
-          <button className="btn btn-g btn-sm" onClick={() => { if (confirm('¿Borrar todas las empresas reales y secuencias guardadas en este navegador?')) update(s => ({ ...s, companies: [], enrollments: {}, overrides: {} })); }}>Borrar datos locales</button>
+          <button className="btn btn-g btn-sm" onClick={() => { if (confirm('¿Borrar todas las empresas reales y secuencias guardadas en este navegador?')) update(s => ({ ...s, companies: [], enrollments: {} })); }}>Borrar datos locales</button>
         </div>
       </div></div>
     </div>
     <ImportCard ctx={ctx} />
     <DiscoverCard ctx={ctx} />
+    <ManualCompanyCard ctx={ctx} />
     <div className="grid g-2">
       <div className="card"><div className="card-h"><h3>Remitente y firma</h3></div><div className="card-b">
         <div className="field"><label className="lbl">Nombre del remitente</label><input className="input" value={st.sender.nombre} onChange={e => update(s => ({ ...s, sender: { ...s.sender, nombre: e.target.value } }))} /></div>
@@ -1344,7 +1428,7 @@ function ServerCard({ ctx }) {
   const Item = ({ ok, l, d }) => <div className="row small" style={{ padding: '5px 0' }}><span className={'tag ' + (ok ? 'good' : '')}>{ok ? '● activo' : '○ no configurado'}</span><b>{l}</b><span className="muted xs">{d}</span></div>;
   return <div className="card"><div className="card-h"><h3>Servidor y conectores</h3></div><div className="card-b">
     {!server.authed ? <>
-      <div className="small muted" style={{ marginBottom: 10 }}>Sin conectar, Argos funciona en este navegador (datos DEMO, importación CSV, plantillas, secuencias vía tu cliente de correo). Conecta con tu usuario del Advisor para investigación IA, búsqueda de contactos, envío y sincronización.</div>
+      <div className="small muted" style={{ marginBottom: 10 }}>Sin conectar, Argos funciona en este navegador (importación CSV, alta manual, scoring, plantillas, secuencias vía tu cliente de correo). Conecta con tu usuario del Advisor para investigación IA, búsqueda de contactos, envío y sincronización.</div>
       <div className="grid g-2" style={{ gap: 8 }}><input className="input" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} /><input className="input" type="password" placeholder="Contraseña" value={pw} onChange={e => setPw(e.target.value)} onKeyDown={e => e.key === 'Enter' && login()} /></div>
       <button className="btn btn-p" style={{ marginTop: 10 }} disabled={busy} onClick={login}>{busy ? <span className="spin" /> : 'Conectar'}</button>
       {server.checked && !server.connectors && <div className="xs muted" style={{ marginTop: 8 }}>Si estás en local sin /api, Argos sigue funcionando en modo local.</div>}
@@ -1356,6 +1440,35 @@ function ServerCard({ ctx }) {
       <Item ok={cx.resend} l="Resend" d="Envío de emails y cron diario" />
       <button className="btn btn-s btn-sm" style={{ marginTop: 8 }} onClick={async () => { await fetch('/api/telos-session', { method: 'DELETE', credentials: 'same-origin' }); refreshServer(); }}>Desconectar</button>
     </>}
+  </div></div>;
+}
+
+function ManualCompanyCard({ ctx }) {
+  const { update, notify, geo, setOpenId } = ctx;
+  const empty = { name: '', cif: '', web: '', provincia: '', sector: 'industria', fundacion: '', ventas: '', empleados: '', telefono: '', fuente: '' };
+  const [f, setF] = useState(empty);
+  const add = () => {
+    const id = 'man-' + (f.cif || norm(f.name).replace(/[^a-z0-9]+/g, '-')).slice(0, 40);
+    const c = { id, name: f.name.trim(), cif: f.cif.trim(), web: f.web && !/^https?:/.test(f.web) ? 'https://' + f.web : f.web, provincia: f.provincia, sector: f.sector,
+      fundacion: parseYear(f.fundacion), ventas: f.ventas === '' ? null : parseNumber(f.ventas) * 1e6, empleados: f.empleados === '' ? null : Number(f.empleados), telefono: f.telefono,
+      signals: {}, decisionMakers: [], fuentes: [{ tipo: 'Alta manual', detalle: f.fuente || 'Sin fuente indicada', url: /^https?:/.test(f.fuente) ? f.fuente : '' }] };
+    update(s => ({ ...s, companies: [...s.companies.filter(x => x.id !== id), c] }));
+    setF(empty); notify('Empresa añadida'); setOpenId(id);
+  };
+  return <div className="card"><div className="card-h"><h3>3 · Añadir una empresa a mano</h3><span className="hint">Para una empresa concreta que ya conoces; luego lanza su investigación IA</span></div><div className="card-b">
+    <div className="grid g-4" style={{ gap: 10 }}>
+      <div><label className="lbl">Razón social *</label><input className="input" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
+      <div><label className="lbl">CIF</label><input className="input" value={f.cif} onChange={e => setF({ ...f, cif: e.target.value })} /></div>
+      <div><label className="lbl">Web</label><input className="input" value={f.web} onChange={e => setF({ ...f, web: e.target.value })} /></div>
+      <div><label className="lbl">Provincia</label><select className="select" value={f.provincia} onChange={e => setF({ ...f, provincia: e.target.value })}><option value="">—</option>{[...geo.provinces].sort((a, b) => a.name.localeCompare(b.name)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+      <div><label className="lbl">Sector</label><select className="select" value={f.sector} onChange={e => setF({ ...f, sector: e.target.value })}>{C.SECTORS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></div>
+      <div><label className="lbl">Año de constitución</label><input className="input" value={f.fundacion} onChange={e => setF({ ...f, fundacion: e.target.value })} /></div>
+      <div><label className="lbl">Ventas (M€)</label><input className="input" value={f.ventas} onChange={e => setF({ ...f, ventas: e.target.value })} /></div>
+      <div><label className="lbl">Empleados</label><input className="input" value={f.empleados} onChange={e => setF({ ...f, empleados: e.target.value })} /></div>
+      <div><label className="lbl">Teléfono</label><input className="input" value={f.telefono} onChange={e => setF({ ...f, telefono: e.target.value })} /></div>
+      <div style={{ gridColumn: 'span 3' }}><label className="lbl">Fuente de las cifras (URL o referencia)</label><input className="input" value={f.fuente} onChange={e => setF({ ...f, fuente: e.target.value })} /></div>
+    </div>
+    <button className="btn btn-p" style={{ marginTop: 12 }} disabled={!f.name.trim()} onClick={add}>Añadir al radar</button>
   </div></div>;
 }
 
@@ -1391,14 +1504,14 @@ function ImportCard({ ctx }) {
         web: web && !/^https?:/.test(web) ? 'https://' + web : web, telefono: g(r, 'telefono'),
         emailGenerico: isGeneric || !cont ? email : '',
         decisionMakers: cont ? [{ nombre: cont, cargo: g(r, 'cargo'), email: isGeneric ? '' : email, emailStatus: '', linkedin: '', fuente: 'Importación CSV', confianza: 0.6 }] : [],
-        signals: { sucesion: 'desconocido' },
+        signals: { anioNombramiento: parseYear(g(r, 'anioNombramiento')), edadPropietario: parseNumber(g(r, 'edadPropietario')), edadFuente: g(r, 'edadPropietario') ? 'publicada' : null, administradorPrincipal: cont || '' },
         fuentes: [{ tipo: 'Importación CSV', detalle: 'Importado el ' + new Date().toLocaleDateString('es-ES') }]
       };
     }).filter(Boolean);
     update(s => { const byId = Object.fromEntries(s.companies.map(c => [c.id, c])); out.forEach(c => { byId[c.id] = { ...(byId[c.id] || {}), ...c }; }); return { ...s, companies: Object.values(byId) }; });
     notify(out.length + ' empresas importadas'); setRows(null);
   };
-  const FIELDS = [['name', 'Razón social *'], ['cif', 'CIF'], ['provincia', 'Provincia'], ['municipio', 'Municipio'], ['cnae', 'CNAE'], ['sector', 'Sector (texto)'], ['fundacion', 'Fecha/año constitución'], ['ventas', 'Ventas / INCN'], ['empleados', 'Empleados'], ['web', 'Web'], ['telefono', 'Teléfono'], ['emailGenerico', 'Email'], ['contacto', 'Decisor (nombre)'], ['cargo', 'Cargo decisor']];
+  const FIELDS = [['name', 'Razón social *'], ['cif', 'CIF'], ['provincia', 'Provincia'], ['municipio', 'Municipio'], ['cnae', 'CNAE'], ['sector', 'Sector (texto)'], ['fundacion', 'Fecha/año constitución'], ['ventas', 'Ventas / INCN'], ['empleados', 'Empleados'], ['web', 'Web'], ['telefono', 'Teléfono'], ['emailGenerico', 'Email'], ['contacto', 'Decisor (nombre)'], ['cargo', 'Cargo decisor'], ['anioNombramiento', 'Fecha nombramiento admin.'], ['edadPropietario', 'Edad administrador']];
   return <div className="card"><div className="card-h"><h3>1 · Importar empresas reales (CSV)</h3><span className="hint">Exportaciones de SABI, eInforma, Axesor, Informa D&B, Iberinform, o tu propia lista</span></div><div className="card-b">
     <div className="small muted" style={{ marginBottom: 10, lineHeight: 1.6 }}>La forma más fiable de cubrir el mercado completo: exporta de tu base de datos financiera las empresas con <b>INCN 7,5-20 M€, 12-50 empleados y constitución anterior a {YEAR - 20}</b> (con CNAE, provincia, web y teléfono). Argos detecta columnas automáticamente; separador «;» o «,».</div>
     <input type="file" accept=".csv,.txt" onChange={e => e.target.files[0] && onFile(e.target.files[0])} />
@@ -1431,7 +1544,7 @@ function DiscoverCard({ ctx }) {
     const list = (res.candidatas || []).map(x => ({
       id: 'ia-' + (x.cif || norm(x.nombre).replace(/[^a-z0-9]+/g, '-')).slice(0, 40), name: x.nombre, cif: x.cif, web: x.web, municipio: x.municipio,
       provincia: prov || provByName[norm(x.provincia)] || '', sector: sector || 'servicios_empresa', fundacion: x.fundacion, ventas: x.ventas, ventasAnio: x.ventasAnio, empleados: x.empleados,
-      verificar: true, signals: { sucesion: 'desconocido' }, decisionMakers: [], fuentes: [{ tipo: 'Descubrimiento IA', detalle: x.notas, url: x.fuenteUrl }]
+      verificar: true, signals: {}, decisionMakers: [], fuentes: [{ tipo: 'Descubrimiento IA', detalle: x.notas, url: x.fuenteUrl }]
     }));
     update(s => { const byId = Object.fromEntries(s.companies.map(c => [c.id, c])); list.forEach(c => { if (!byId[c.id]) byId[c.id] = c; }); return { ...s, companies: Object.values(byId) }; });
     notify(list.length + ' candidatas añadidas (marcadas «por verificar»)');
