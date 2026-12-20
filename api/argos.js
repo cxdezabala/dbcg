@@ -3,12 +3,18 @@
 //   GET  ?action=status            estado de sesión y conectores (público, sin datos)
 //   GET  ?action=data              empresas, inscripciones, ajustes, log (sesión)
 //   GET  ?action=tick              cron diario: envía pasos de secuencia vencidos
+//                                  y ejecuta el motor de búsqueda (cosecha,
+//                                  verificación, vigilancia) con presupuesto de tiempo
 //   POST {action:'save-companies', companies[]}  · {action:'delete-companies', ids[]}
 //   POST {action:'save-settings', settings}
 //   POST {action:'save-enrollments', enrollments[]} · {action:'delete-enrollments', ids[]}
 //   POST {action:'suppress', email}
 //   POST {action:'research', company}            investigación IA con fuentes
-//   POST {action:'discover', sector, provincia, criterios}
+//   POST {action:'engine-harvest', segmentId}     motor: buscar candidatas de un segmento
+//   POST {action:'engine-verify', ids?}           motor: verificar cifras y clasificar
+//   POST {action:'engine-watch', ids?}            motor: vigilar BORME/prensa
+//   POST {action:'candidates-accept', ids[]} · {action:'candidates-reject', ids[]}
+//   POST {action:'engine-source', url, activa}    activar/desactivar una fuente descubierta
 //   POST {action:'find-contacts', company}       Hunter + Apollo
 //   POST {action:'verify-email', email}
 //   POST {action:'personalize', template, company, contact, sender, service}
@@ -21,6 +27,8 @@ const store = require('./_lib/argos-store');
 const ai = require('./_lib/argos-ai');
 const contacts = require('./_lib/argos-contacts');
 const mail = require('./_lib/argos-mail');
+const engine = require('./_lib/argos-engine');
+const SRC = require('../argos/sources.js');
 
 const MAX_BATCH = 500;
 
@@ -29,7 +37,19 @@ function bad(res, code, msg) { res.status(code).json({ error: msg }); }
 async function tick(req, res) {
   const cronSecret = process.env.CRON_SECRET;
   if (cronSecret && req.headers['authorization'] !== `Bearer ${cronSecret}`) return bad(res, 401, 'No autorizado');
-  if (!mail.configured()) return res.status(200).json({ ok: true, sent: 0, note: 'Envío no configurado' });
+  const started = Date.now();
+  const out = { ok: true, sent: 0 };
+  if (mail.configured()) out.sent = await sendDue();
+  else out.note = 'Envío no configurado';
+  // Motor de búsqueda: lo que quepa en el tiempo restante de la función.
+  if (ai.configured() && store.available()) {
+    try { out.motor = await engine.runScheduled(started + 270000); }
+    catch (err) { console.error('[argos] motor', err); out.motor = { error: err.message }; }
+  } else out.motor = { activo: false, note: 'Requiere ANTHROPIC_API_KEY y KV' };
+  res.status(200).json(out);
+}
+
+async function sendDue() {
   const now = Date.now();
   const suppressed = new Set((await store.getSuppressed()).map(e => e.toLowerCase()));
   const enrollments = await store.listEnrollments();
@@ -53,7 +73,7 @@ async function tick(req, res) {
     changed.push(en);
   }
   await store.putEnrollments(changed);
-  res.status(200).json({ ok: true, sent });
+  return sent;
 }
 
 async function handlePost(req, res) {
@@ -63,7 +83,10 @@ async function handlePost(req, res) {
     switch (a) {
       case 'save-companies': {
         const list = (body.companies || []).slice(0, MAX_BATCH).filter(c => c && c.id);
-        await store.putCompanies(list);
+        // Fusiona con lo guardado: el motor puede haber añadido eventos de
+        // vigilancia o hechos nuevos desde que el navegador cargó los datos.
+        const stored = Object.fromEntries((await store.listCompanies()).map(c => [c.id, c]));
+        await store.putCompanies(list.map(c => SRC.mergeCompany(stored[c.id], c)));
         return res.status(200).json({ ok: true, saved: list.length });
       }
       case 'delete-companies':
@@ -94,11 +117,44 @@ async function handlePost(req, res) {
         await store.appendLog({ tipo: 'investigacion', companyId: body.company.id, empresa: body.company.name });
         return res.status(200).json({ research: r });
       }
-      case 'discover': {
+      case 'engine-harvest': {
         if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada');
-        const r = await ai.discover(body);
-        await store.appendLog({ tipo: 'descubrimiento', detalle: [body.sector, body.provincia].filter(Boolean).join(' · ') });
-        return res.status(200).json(r);
+        if (!store.available()) return bad(res, 503, 'El motor necesita Vercel KV');
+        return res.status(200).json(await engine.harvestSegment(String(body.segmentId || '')));
+      }
+      case 'engine-verify': {
+        if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada');
+        if (!store.available()) return bad(res, 503, 'El motor necesita Vercel KV');
+        return res.status(200).json(await engine.verifyPending((body.ids || []).slice(0, 12)));
+      }
+      case 'engine-watch': {
+        if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada');
+        if (!store.available()) return bad(res, 503, 'El motor necesita Vercel KV');
+        return res.status(200).json(await engine.watchCompanies((body.ids || []).slice(0, 5), { deadline: Date.now() + 240000 }));
+      }
+      case 'candidates-accept': {
+        const ids = new Set((body.ids || []).slice(0, MAX_BATCH));
+        const cands = (await store.listCandidates()).filter(k => ids.has(k.id));
+        const overrides = body.overrides || {};
+        const companies = cands.map(k => SRC.candidateToCompany(k, (overrides[k.id] || {}).sector, (overrides[k.id] || {}).provincia));
+        await store.putCompanies(companies);
+        cands.forEach(k => { k.estado = 'aceptada'; k.aceptadaEn = new Date().toISOString(); k.companyId = k.id; });
+        await store.putCandidates(cands);
+        return res.status(200).json({ ok: true, companies });
+      }
+      case 'candidates-reject': {
+        const ids = new Set((body.ids || []).slice(0, MAX_BATCH));
+        const cands = (await store.listCandidates()).filter(k => ids.has(k.id));
+        // Se conservan como descartadas para que el motor no las vuelva a proponer.
+        cands.forEach(k => { k.estado = 'descartada'; k.descartadaEn = new Date().toISOString(); });
+        await store.putCandidates(cands);
+        return res.status(200).json({ ok: true });
+      }
+      case 'engine-source': {
+        const e = await store.getEngine();
+        (e.fuentesDescubiertas || []).forEach(f => { if (f.url === body.url) f.activa = !!body.activa; });
+        await store.setEngine(e);
+        return res.status(200).json({ ok: true });
       }
       case 'find-contacts': {
         const cfg = contacts.configured();
@@ -146,10 +202,10 @@ module.exports = async function handler(req, res) {
   }
   if (!session) return bad(res, 401, 'No autenticado');
   if (req.method === 'GET' && action === 'data') {
-    const [companies, enrollments, settings, suppressed, log] = await Promise.all([
-      store.listCompanies(), store.listEnrollments(), store.getSettings(), store.getSuppressed(), store.getLog()
+    const [companies, enrollments, settings, suppressed, log, candidates, engineState] = await Promise.all([
+      store.listCompanies(), store.listEnrollments(), store.getSettings(), store.getSuppressed(), store.getLog(), store.listCandidates(), store.getEngine()
     ]);
-    return res.status(200).json({ companies, enrollments, settings, suppressed, log: log.slice(0, 100) });
+    return res.status(200).json({ companies, enrollments, settings, suppressed, log: log.slice(0, 100), candidates, engine: engineState });
   }
   if (req.method === 'POST') return handlePost(req, res);
   return bad(res, 405, 'Método no permitido');

@@ -4,8 +4,8 @@ Plataforma para **explorar** el mercado español de PyMEs consolidadas, **invest
 
 - URL: `https://www.dbcg.es/argos` (no indexada; robots y `X-Robots-Tag: noindex`)
 - Frontend: `argos.html` (React vendorizado + Babel, sin build, igual que Telos)
-- Motor compartido: `argos/scoring.js` (selección, scoring, sucesión, canal de contacto, plantillas) y `argos/catalog.js` (sectores, servicios, plantillas, etapas)
-- Sin datos inventados: el radar empieza vacío y cada empresa entra por importación, descubrimiento con fuente o alta manual
+- Motor compartido: `argos/scoring.js` (selección, scoring, sucesión, canal de contacto, plantillas), `argos/catalog.js` (sectores, servicios, plantillas, etapas) y `argos/sources.js` (catálogo de fuentes y lógica del motor de búsqueda)
+- Sin datos inventados: el radar empieza vacío y cada empresa entra por el motor de búsqueda (con la URL de cada dato), importación o alta manual
 - Backend: `api/argos.js` (una sola función serverless, por el límite de 12 funciones del plan Hobby) + `api/_lib/argos-*.js`
 - Tests: `npm run test:argos`
 
@@ -17,7 +17,7 @@ Plataforma para **explorar** el mercado español de PyMEs consolidadas, **invest
  1 UNIVERSO            2 SELECCIÓN           3 INVESTIGACIÓN         4 DECISORES            5 SECUENCIA            6 PIPELINE
  Importar CSV  ───►  filtro duro      ───►  IA con fuentes   ───►  email publicado  ───►  4 emails + LinkedIn ──►  Contactada
  (SABI/eInforma)     (criterios)           (BORME, prensa,         › LinkedIn             + llamada              › Conversación
- Descubrir con IA    + scoring 0-100       rankings, web)          › teléfono+genérico    (plantillas IA)        › Reunión › Propuesta › Ganada
+ Motor de búsqueda   + scoring 0-100       rankings, web)          › teléfono+genérico    (plantillas IA)        › Reunión › Propuesta › Ganada
 ```
 
 | Sección | Qué resuelve |
@@ -28,8 +28,9 @@ Plataforma para **explorar** el mercado español de PyMEs consolidadas, **invest
 | **Decisores y contacto** | Clasificación de todo el universo por canal disponible: email del decisor › LinkedIn › teléfono + email genérico › sin contacto. |
 | **Secuencias** | Bandeja de tareas de hoy (email, LinkedIn, llamada), secuencias activas y editor de plantillas con vista previa. |
 | **Pipeline** | Kanban arrastrable de 8 etapas con KPIs de conversión. |
+| **Motor de búsqueda** | Segmentos vigilados (sector × provincia), candidatas con su procedencia y verificación, vigilancia de cambios del radar, fuentes activas y fuentes descubiertas, actividad. Ver §3 bis. |
 | **Criterios y scoring** | Todos los criterios y pesos editables, en vivo. |
-| **Fuentes y ajustes** | Conexión al servidor, conectores, importación CSV, descubrimiento IA, remitente/firma, cumplimiento y lista de exclusión. |
+| **Fuentes y ajustes** | Conexión al servidor, conectores, importación CSV, alta manual, remitente/firma, cumplimiento y lista de exclusión. |
 
 ## 2. Criterios y scoring (valores por defecto)
 
@@ -51,13 +52,58 @@ El total se normaliza sobre la suma de pesos, así que nunca supera 100. Tiers: 
 | Dato | Fuente | Fiabilidad |
 |---|---|---|
 | Universo de empresas con ventas, empleados, CNAE, fecha de constitución | **Importación CSV** de SABI (Bureau van Dijk), eInforma, Axesor, Informa D&B o Iberinform, filtrando INCN 7,5-20 M€, 12-50 empleados y constitución anterior a hace 20 años | Alta (cuentas depositadas en el Registro Mercantil) |
-| Candidatas por nicho sector × provincia | **Descubrir con IA**: rankings públicos con datos del Registro Mercantil (elEconomista, Infoempresa, Expansión), prensa regional | Media: entran «por verificar» con la URL de la fuente |
+| Candidatas por segmento sector × provincia | **Motor de búsqueda** (§3 bis): asociaciones empresariales y sus publicaciones, cámaras, empresa familiar, premios, rankings con datos del Registro Mercantil, BORME, bolsas de transmisión, prensa | Cada candidata lleva la URL donde apareció; las cifras se verifican después, también con URL |
 | Propiedad, administradores, sucesión, debilidades, noticias, teléfono, email genérico | **Investigación IA** (Claude con búsqueda web): web corporativa, BORME, prensa, perfiles indexados | Cada dato lleva URL; la IA no completa huecos ni deduce emails |
 | Emails nominales | **Hunter.io**: emails encontrados en webs públicas, con fuentes; verificación SMTP | Alta si «verificado» o «publicado» |
 | Decisores por dominio (nombre, cargo, LinkedIn) | **Apollo.io** (opcional) | Media |
 | LinkedIn | Enlaces de búsqueda; contacto **manual** | LinkedIn prohíbe el scraping y los mensajes automatizados |
 
-**Por qué CSV y no un scraping del Registro Mercantil:** las cifras de ventas y empleados de todas las sociedades sólo están completas en bases que agregan las cuentas depositadas (todas de pago). Una exportación anual de SABI/eInforma con el filtro de criterios da el universo completo (unas miles de empresas) y Argos hace el resto: investigación, contactos, priorización y seguimiento.
+**Motor de búsqueda frente a base de datos:** el motor trabaja sólo con fuentes públicas y encuentra sobre todo empresas *visibles* (asociadas, premiadas, en prensa, en rankings). Una exportación de SABI/eInforma, si algún día se contrata, completa el universo; ambas vías conviven y se deduplican por CIF y nombre.
+
+**Por qué no un scraping del Registro Mercantil:** las cifras de ventas y empleados de todas las sociedades sólo están completas en bases que agregan las cuentas depositadas (todas de pago). Una exportación anual de SABI/eInforma con el filtro de criterios da el universo completo (unas miles de empresas) y Argos hace el resto: investigación, contactos, priorización y seguimiento.
+
+## 3 bis. Motor de búsqueda
+
+El motor busca empresas reales en fuentes públicas, comprueba sus cifras y vigila los cambios de las que ya están en el radar. Código: `argos/sources.js` (catálogo y lógica pura, con tests), `api/_lib/argos-engine.js` (orquestación sobre KV) y `harvest` / `verify` / `monitor` en `api/_lib/argos-ai.js` (Claude con búsqueda y lectura web).
+
+```
+ SEGMENTOS ──► COSECHA ──────────────────► VERIFICACIÓN ─────────► CLASIFICACIÓN ──► RADAR ──► VIGILANCIA
+ sector ×      asociaciones y sus          ventas, empleados,       criterios         (alta     BORME + prensa
+ provincia     publicaciones, cámaras,     año de constitución,     vigentes:         auto o    desde la última
+ (frecuencia)  empresa familiar, premios,  administrador, con URL   cumple / faltan   manual)   revisión → eventos
+               rankings, transmisión,      (rankings del Registro   datos / fuera               y hechos de sucesión
+               prensa (+ fuentes que el    Mercantil, BORME)
+               motor descubre y reutiliza)
+```
+
+**Familias de fuentes** (activables una a una en *Motor de búsqueda › Fuentes*):
+
+| Familia | Ejemplos | Qué aporta |
+|---|---|---|
+| Asociaciones empresariales y sus publicaciones | CEPYME y sus organizaciones territoriales y sectoriales, CEOE territoriales, asociaciones sectoriales, clústeres/AEI | Directorios de socios, juntas directivas (propietarios), memorias, boletines |
+| Cámaras de Comercio | Cámara de Comercio de España, cámaras territoriales, Premios Pyme del Año | Candidatas consolidadas por provincia, programas de relevo |
+| Empresa familiar | Instituto de la Empresa Familiar y asociaciones territoriales, cátedras universitarias | Propiedad familiar, generación al mando, casos de relevo |
+| Premios y listados | CEPYME500, Premios CEPYME, premios de prensa regional; aniversarios (25/50 años) | Candidatas y antigüedad |
+| Rankings con datos del Registro Mercantil | elEconomista Ranking de Empresas, Infoempresa, Expansión | Ventas y empleados por ejercicio: base de la verificación |
+| Registro Mercantil | BORME (boe.es), libreBORME | Constitución, administradores, nombramientos, ceses: hechos de sucesión |
+| Bolsas de transmisión | Reempresa, programas de cámaras y CCAA | Señal directa de venta o relevo |
+| Prensa económica y regional | Entrevistas a fundadores, relevos, ventas, entradas de inversores | Propietarios, edad, señales |
+| Contratación pública y subvenciones (desactivada por defecto) | Plataforma de Contratación del Sector Público, BDNS | Candidatas en sectores que trabajan con la Administración |
+
+Las fuentes de contexto (INE DIRCE, *Retrato de la PYME*, informes de CEPYME sobre relevo generacional) no dan empresas concretas: se listan como referencia para dimensionar el mercado.
+
+**Cómo mejora con el uso:**
+- *Fuentes descubiertas*: en cada cosecha el modelo devuelve las páginas útiles que encontró (p. ej. el directorio de socios de la asociación provincial del sector). Se guardan por segmento y se consultan primero en la siguiente pasada; se pueden desactivar si no aportan.
+- *Más evidencia, no duplicados*: si otra fuente vuelve a mencionar una candidata conocida, se añade como procedencia adicional (una empresa que es socia de la asociación, finalista de un premio y aparece en el ranking provincial sube en la cola de verificación). La deduplicación usa CIF y nombre normalizado (sin forma jurídica ni tildes).
+- *Descartes recordados*: lo descartado no se vuelve a proponer.
+
+**Verificación y clasificación:** cada candidata nueva se contrasta (en lotes de 6) en rankings con datos del Registro Mercantil, BORME y la web corporativa: razón social, CIF, año de constitución, ventas y empleados *con el ejercicio y la URL*, administrador, situación (activa, extinguida, concurso, absorbida) y si pertenece a un grupo. Con los criterios vigentes queda como **cumple criterios**, **faltan datos** (ningún criterio falla pero alguno no consta) o **fuera de criterios**. Si «alta automática» está activa, las que cumplen y no pertenecen a un grupo entran solas al radar con todas sus fuentes; el resto espera revisión.
+
+**Vigilancia:** cada empresa del radar se revisa cada *N* días (30 por defecto): actos de BORME (nombramientos, ceses, cambios de administrador, apoderamientos, ampliaciones, fusiones, disolución, concurso), prensa y publicaciones de asociaciones desde la última revisión, y cuentas nuevas. Cada cambio queda como **evento con fecha y URL** en la ficha. Los hechos nuevos completan la ficha sin borrar lo que ya constaba: un cambio de administrador actualiza el administrador y el año de nombramiento, y la regla de sucesión (§3) se recalcula sola. Las cuentas de un ejercicio posterior actualizan ventas y empleados.
+
+**Actualización automática:** el cron de días laborables (`/api/argos?action=tick`, 8:30 UTC) envía primero los emails vencidos y después ejecuta el motor con el tiempo restante de la función (300 s): verifica candidatas pendientes **o** cosecha el segmento más atrasado, y vigila hasta 2 empresas si queda margen. Todo se puede lanzar también a mano desde la sección. Si el navegador tiene una copia anterior de una empresa, al guardar se conservan los eventos y los hechos más recientes del servidor.
+
+**Coste orientativo:** una cosecha ≈ 12 búsquedas y 8 lecturas web; una verificación de 6 empresas ≈ 16 búsquedas; una vigilancia ≈ 6 búsquedas. Con 5-10 segmentos mensuales y un radar de 200 empresas vigiladas cada 30 días, el cron trabaja todos los días laborables sin saturarse.
 
 ### Cómo se define «sin sucesión identificada»
 
@@ -96,13 +142,14 @@ Argos usa la misma sesión que Telos Advisor (`TELOS_SESSION_SECRET`, usuarios d
 
 | Variable | Para qué | Obligatoria |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | Investigación, descubrimiento y personalización con Claude | Para la IA |
+| `ANTHROPIC_API_KEY` | Motor de búsqueda, investigación y personalización con Claude | Para la IA y el motor |
 | `ARGOS_MODEL` | Modelo (por defecto `claude-opus-5-5`) | No |
 | `HUNTER_API_KEY` | Emails publicados y verificación | Para buscar emails |
 | `APOLLO_API_KEY` | Decisores por dominio | No |
 | `RESEND_API_KEY` (ya existe para Telos) + `ARGOS_FROM` | Envío (`"Nombre <tu@dbcg.es>"`, dominio verificado en Resend) | Para enviar |
 | `ARGOS_REPLY_TO`, `ARGOS_UNSUBSCRIBE_MAILTO` | Respuestas y cabecera `List-Unsubscribe` | Recomendado |
 | `CRON_SECRET` (ya existe) | Protege el cron | Recomendado |
+| Vercel KV (ya existe) | Candidatas, estado del motor, datos compartidos | Para el motor |
 
 `vercel.json` añade la ruta `/argos`, su CSP, el cron y `maxDuration: 300` para `api/argos.js` (una investigación tarda 1-3 minutos). Sin servidor, Argos funciona en el navegador (datos en `localStorage`): importación CSV, alta manual, scoring, sucesión, plantillas, secuencias con «Abrir en correo» y pipeline.
 
@@ -117,7 +164,7 @@ Argos usa la misma sesión que Telos Advisor (`TELOS_SESSION_SECRET`, usuarios d
 
 ## 7. Siguientes pasos sugeridos
 
-1. Exportar el universo desde SABI/eInforma con los criterios e importarlo.
-2. Configurar `ANTHROPIC_API_KEY` y `HUNTER_API_KEY`; investigar primero los Tier A de 2-3 provincias piloto.
+1. Configurar `ANTHROPIC_API_KEY` (y `HUNTER_API_KEY`) y definir 3-5 segmentos piloto en el Motor de búsqueda; revisar a mano las primeras candidatas para afinar fuentes.
+2. Investigar a fondo los Tier A; dejar que la vigilancia mantenga el radar al día.
 3. Ajustar plantillas y peso de señales tras las primeras 30-50 interacciones (tasa de respuesta por canal y servicio).
-4. Posibles ampliaciones: alertas BORME diarias para empresas del radar (cambios de administrador), integración con calendario para agendar reuniones, y métricas de conversión por plantilla.
+4. Posibles ampliaciones: lectura directa de los sumarios diarios del BORME (API de datos abiertos del BOE) para detectar cambios de administrador sin coste de búsqueda, sombreado del atlas con el universo total del INE DIRCE por provincia, integración con calendario para agendar reuniones, y métricas de conversión por plantilla.

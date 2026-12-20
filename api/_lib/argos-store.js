@@ -5,6 +5,9 @@
 //   argos:settings     json  scoring, plantillas, remitente
 //   argos:suppressed   json  emails que pidieron no ser contactados
 //   argos:log          json  últimos 500 eventos (envíos, investigaciones)
+//   argos:candidates   hash  id -> candidata del motor de búsqueda (con origen y verificación)
+//   argos:engine       json  estado del motor: última pasada por segmento,
+//                            fuentes descubiertas, historial de pasadas
 
 let kvClient;
 function kv() {
@@ -18,7 +21,9 @@ const K = {
   enrollments: 'argos:enrollments',
   settings: 'argos:settings',
   suppressed: 'argos:suppressed',
-  log: 'argos:log'
+  log: 'argos:log',
+  candidates: 'argos:candidates',
+  engine: 'argos:engine'
 };
 
 function available() { return !!(kv() && (process.env.KV_REST_API_URL || process.env.KV_URL)); }
@@ -63,6 +68,11 @@ module.exports = {
   getSuppressed: () => getJson(K.suppressed, []),
   setSuppressed: list => setJson(K.suppressed, list),
   getLog: () => getJson(K.log, []),
+  listCandidates: () => hashAll(K.candidates),
+  putCandidates: items => hashPut(K.candidates, items, 'id'),
+  deleteCandidates: ids => hashDel(K.candidates, ids),
+  getEngine: () => getJson(K.engine, { segmentos: {}, fuentesDescubiertas: [], pasadas: [] }),
+  setEngine: e => setJson(K.engine, e),
   async appendLog(entry) {
     const log = await getJson(K.log, []);
     log.unshift({ at: new Date().toISOString(), ...entry });
