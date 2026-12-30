@@ -47,7 +47,7 @@ async function tick(req, res) {
   if (ai.configured() && store.available()) {
     try { out.motor = await engine.runScheduled(started + 270000); }
     catch (err) { console.error('[argos] motor', err); out.motor = { error: err.message }; }
-  } else out.motor = { activo: false, note: 'Requiere ANTHROPIC_API_KEY y KV' };
+  } else out.motor = { activo: false, note: 'Requiere OPENAI_API_KEY y KV' };
   res.status(200).json(out);
 }
 
@@ -113,34 +113,34 @@ async function handlePost(req, res) {
         return res.status(200).json({ ok: true, suppressed: list });
       }
       case 'research': {
-        if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada');
+        if (!ai.configured()) return bad(res, 503, 'OPENAI_API_KEY no configurada');
         if (!body.company || !body.company.name) return bad(res, 400, 'Falta la empresa');
         const r = await ai.research(body.company);
         await store.appendLog({ tipo: 'investigacion', companyId: body.company.id, empresa: body.company.name });
         return res.status(200).json({ research: r });
       }
       case 'engine-step': {
-        if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada');
+        if (!ai.configured()) return bad(res, 503, 'OPENAI_API_KEY no configurada');
         if (!store.available()) return bad(res, 503, 'El motor necesita Vercel KV');
         return res.status(200).json(await engine.step());
       }
       case 'engine-search': {
-        if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada en Vercel');
+        if (!ai.configured()) return bad(res, 503, 'OPENAI_API_KEY no configurada en Vercel');
         if (!store.available()) return bad(res, 503, 'El motor necesita Vercel KV');
         return res.status(200).json(await engine.searchArea(String(body.provinciaId || ''), String(body.sectorId || '')));
       }
       case 'engine-harvest': {
-        if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada');
+        if (!ai.configured()) return bad(res, 503, 'OPENAI_API_KEY no configurada');
         if (!store.available()) return bad(res, 503, 'El motor necesita Vercel KV');
         return res.status(200).json(await engine.harvestSegment(String(body.segmentId || '')));
       }
       case 'engine-verify': {
-        if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada');
+        if (!ai.configured()) return bad(res, 503, 'OPENAI_API_KEY no configurada');
         if (!store.available()) return bad(res, 503, 'El motor necesita Vercel KV');
         return res.status(200).json(await engine.verifyPending((body.ids || []).slice(0, 12)));
       }
       case 'engine-watch': {
-        if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada');
+        if (!ai.configured()) return bad(res, 503, 'OPENAI_API_KEY no configurada');
         if (!store.available()) return bad(res, 503, 'El motor necesita Vercel KV');
         return res.status(200).json(await engine.watchCompanies((body.ids || []).slice(0, 5), { deadline: Date.now() + 240000 }));
       }
@@ -176,7 +176,7 @@ async function handlePost(req, res) {
       case 'verify-email':
         return res.status(200).json(await contacts.hunterVerify(String(body.email || '')));
       case 'personalize': {
-        if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada');
+        if (!ai.configured()) return bad(res, 503, 'OPENAI_API_KEY no configurada');
         return res.status(200).json(await ai.personalize(body));
       }
       case 'send-email': {
@@ -207,7 +207,7 @@ module.exports = async function handler(req, res) {
       authed: !!session,
       email: session ? session.email : null,
       connectors: session ? {
-        kv: store.available(), anthropic: ai.configured(), model: ai.MODEL,
+        kv: store.available(), anthropic: ai.configured(), ia: ai.configured(), provider: ai.PROVIDER, model: ai.MODEL,
         ...contacts.configured(), resend: mail.configured()
       } : null
     });

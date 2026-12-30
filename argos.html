@@ -689,7 +689,7 @@ function Onboarding({ ctx }) {
       <p>No hay que elegir zonas ni sectores. Argos recorre España empezando por las provincias con más PyMEs (INE), busca en asociaciones, cámaras, premios, rankings, BORME y prensa, verifica ventas, plantilla y antigüedad con fuente, y lo que cumple tus criterios aparece aquí ya puntuado y ordenado.</p>
       {eng.can ? <button className="btn btn-p" disabled={!!eng.busy} onClick={() => eng.step()}>{eng.busy ? <><span className="spin" /> Buscando{next ? ' en ' + next.provinciaNombre : ''} (1-3 min)…</> : 'Empezar ahora' + (next ? ' · ' + next.provinciaNombre : '')}</button>
         : <button className="btn btn-p" onClick={() => ctx.setView('ajustes:datos')}>Conectar el motor</button>}
-      <div className="xs muted" style={{ marginTop: 10 }}>{eng.can ? `Después sigue solo cada día laborable. Plan: ${fmtN(pr.total)} búsquedas, ${fmtN(pr.hechas)} hechas.` : 'El motor funciona en el servidor: necesita la clave de Claude y la base de datos (Vercel KV).'}</div>
+      <div className="xs muted" style={{ marginTop: 10 }}>{eng.can ? `Después sigue solo cada día laborable. Plan: ${fmtN(pr.total)} búsquedas, ${fmtN(pr.hechas)} hechas.` : 'El motor funciona en el servidor: necesita la clave de OpenAI y la base de datos (Vercel KV).'}</div>
     </div>
     <ol>
       <li><i>1</i><div><b>Busca</b><br /><span>Provincia a provincia, de mayor a menor mercado; luego sector a sector</span></div></li>
@@ -733,8 +733,8 @@ function SearchBox({ ctx }) {
   const nCands = (engineData.candidates || []).filter(k => k.estado !== 'aceptada' && k.estado !== 'descartada' && inZone(k.provinciaId || provByName[norm(k.provincia || '')], k.sectorId)).length;
   const mine = job && job.zona === zona;
   const busy = job && !job.done;
-  const blocked = !server.authed ? 'Inicia sesión para buscar.' : !cx.anthropic ? 'Falta configurar ANTHROPIC_API_KEY en Vercel (Settings › Environment Variables › Production) y volver a desplegar.' : !cx.kv ? 'Falta conectar Vercel KV al proyecto.' : '';
-  const errText = e => /ANTHROPIC|503/.test(e) ? 'Falta configurar ANTHROPIC_API_KEY en Vercel.' : /KV/.test(e) ? 'Falta conectar Vercel KV.' : /401|sesión/i.test(e) ? 'La sesión ha caducado: vuelve a entrar.' : e;
+  const blocked = !server.authed ? 'Inicia sesión para buscar.' : !cx.anthropic ? 'Falta configurar OPENAI_API_KEY en Vercel (Settings › Environment Variables › Production) y volver a desplegar.' : !cx.kv ? 'Falta conectar Vercel KV al proyecto.' : '';
+  const errText = e => /OPENAI|503/.test(e) ? 'Falta configurar OPENAI_API_KEY en Vercel.' : /KV/.test(e) ? 'Falta conectar Vercel KV.' : /401|sesión/i.test(e) ? 'La sesión ha caducado: vuelve a entrar.' : e;
   return <div className="card search-box"><div className="card-b">
     <div className="xs muted" style={{ textTransform: 'uppercase', letterSpacing: '.06em', fontWeight: 600 }}>Zona seleccionada</div>
     <h3 style={{ margin: '4px 0 10px', fontSize: 19 }}>{zona}</h3>
@@ -1397,7 +1397,7 @@ function DrawerResearch({ ctx, c }) {
   return <>
     <div className="banner info"><span>🔎</span><div>La IA consulta fuentes públicas (web corporativa, BORME, rankings con datos del Registro Mercantil, prensa, perfiles indexados) y devuelve cada dato con su URL. Nunca deduce emails: sólo los marca si están publicados. Revisa siempre las fuentes antes de actuar.</div></div>
     <div className="row"><button className="btn btn-p" disabled={!can || busy} onClick={run}>{busy ? <><span className="spin" /> Investigando (1-3 min)…</> : (r ? 'Volver a investigar' : 'Investigar con IA')}</button>
-      {!can && <span className="small muted">Requiere servidor conectado con ANTHROPIC_API_KEY.</span>}
+      {!can && <span className="small muted">Requiere servidor conectado con OPENAI_API_KEY.</span>}
 </div>
     {r && <>
       <div className="card"><div className="card-h"><h3>Resumen</h3><span className="hint">{new Date(r.investigadoEn).toLocaleString('es-ES')} · {r.modelo}</span></div><div className="card-b small" style={{ lineHeight: 1.6 }}>{r.resumen}</div></div>
@@ -1914,7 +1914,7 @@ function ServerCard({ ctx }) {
       {server.checked && !server.connectors && <div className="xs muted" style={{ marginTop: 8 }}>Si estás en local sin /api, Argos sigue funcionando en modo local.</div>}
     </> : <>
       <Item ok={cx.kv} l="Vercel KV" d="Persistencia compartida" />
-      <Item ok={cx.anthropic} l="Claude (Anthropic)" d={'Investigación y redacción · ' + (cx.model || '')} />
+      <Item ok={cx.anthropic} l="OpenAI" d={'Investigación y redacción · ' + (cx.model || '')} />
       <Item ok={cx.hunter} l="Hunter.io" d="Emails publicados y verificación" />
       <Item ok={cx.apollo} l="Apollo.io" d="Decisores por dominio (opcional)" />
       <Item ok={cx.resend} l="Resend" d="Envío de emails y cron diario" />
@@ -2065,7 +2065,7 @@ function EngineView({ ctx }) {
       </div>
       <div className="pbar" style={{ marginTop: 16 }}><div style={{ width: (pr.total ? pr.hechas / pr.total * 100 : 0) + '%' }} /></div>
       <div className="small muted" style={{ marginTop: 10, lineHeight: 1.55 }}>El motor recorre solo las {fmtN(provRows.length)} provincias, de la que tiene más PyMEs a la que menos según el INE, y después cada sector en las provincias con más de {fmtN(st.motor.minUniversoSector)} empresas de 10 a 49 asalariados. Repite cada búsqueda cada {st.motor.repetirDias} días. Lo que cumple tus criterios {st.motor.autoAlta ? 'pasa solo a Prioridades, ya puntuado' : 'queda para que lo confirmes'}. {st.motor.activo ? 'Funciona solo cada día laborable (una o dos búsquedas por día con el plan gratuito de Vercel; con el Pro y un cron horario, unas 20 al día).' : <b>La búsqueda automática está en pausa (Ajustes).</b>}</div>
-      {!eng.can && <div className="banner warn" style={{ marginTop: 12 }}><div>El motor funciona en el servidor: necesita sesión iniciada, <b>ANTHROPIC_API_KEY</b> y <b>Vercel KV</b>. {server.authed ? <>Estado: Claude {cx.anthropic ? '●' : '○'} · KV {cx.kv ? '●' : '○'}.</> : <a href="#" onClick={e => { e.preventDefault(); ctx.setView('ajustes:datos'); }}>Conectar</a>}</div></div>}
+      {!eng.can && <div className="banner warn" style={{ marginTop: 12 }}><div>El motor funciona en el servidor: necesita sesión iniciada, <b>OPENAI_API_KEY</b> y <b>Vercel KV</b>. {server.authed ? <>Estado: OpenAI {cx.anthropic ? '●' : '○'} · KV {cx.kv ? '●' : '○'}.</> : <a href="#" onClick={e => { e.preventDefault(); ctx.setView('ajustes:datos'); }}>Conectar</a>}</div></div>}
     </div></div>
     <div className="grid g-2">
       <div className="card"><div className="card-h"><h3>Recorrido por provincia</h3><span className="hint">Orden del plan: más mercado primero</span></div>
