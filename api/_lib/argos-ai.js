@@ -44,7 +44,7 @@ function configured() { return !!process.env.OPENAI_API_KEY; }
 
 let client;
 function getClient() {
-  if (!client) { const OpenAI = require('openai'); client = new OpenAI(); }
+  if (!client) { const OpenAI = require('openai'); client = new OpenAI({ timeout: 200000, maxRetries: 1 }); }
   return client;
 }
 
@@ -160,7 +160,7 @@ Necesito:
 5. Debilidades o retos para seguir operando (márgenes, deuda, concentración de clientes, dependencia del fundador, digitalización, mercado).
 6. Noticias y publicaciones recientes relevantes (últimos 3 años), incluidas las de asociaciones, cámaras y entidades de empresa familiar en las que aparezca (socio, junta directiva, premio, jornada de relevo generacional).
 7. Qué servicio de DBCG encaja mejor y por qué, y una frase de apertura personalizada basada SOLO en hechos verificados.`;
-  const { text, urls } = await runWebResearch(RESEARCH_SYSTEM, prompt, { searches: 10, fetches: 8, effort: 'medium' });
+  const { text, urls } = await runWebResearch(RESEARCH_SYSTEM, prompt, { searches: 6, fetches: 4, effort: 'low' });
   const data = await structure(
     RESEARCH_SCHEMA,
     'Convierte estas notas de investigación en el JSON pedido. Usa cadena vacía o null cuando un dato no esté en las notas; no completes nada por tu cuenta. "gancho": una o dos frases para abrir un primer email, con hechos verificados de las notas, tono cercano y profesional, sin halagos vacíos. Incluye en "fuentes" todas las URLs citadas en las notas. Lista de URLs consultadas por la herramienta de búsqueda:\n' + urls.map(u => '- ' + u.url).join('\n'),
