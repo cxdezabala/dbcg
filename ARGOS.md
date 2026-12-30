@@ -167,7 +167,7 @@ Argos usa la misma sesión que Telos Advisor (`TELOS_SESSION_SECRET`, usuarios d
 
 ### Dirección y acceso
 
-Argos vive en **www.dbcg.es/argos**, como sub-página del sitio (igual que `/kairos`, `/telos` y `/telos/advisor`). Es una herramienta interna: pide el mismo usuario y contraseña que el Telos Advisor (`/api/telos-session`), no aparece en el menú público ni en `sitemap.xml` y se sirve con `noindex`. El nombre «DBCG» de la barra lateral y la pantalla de acceso llevan de vuelta a la web. Sin servidor (vista previa o archivo local) funciona en modo local con los datos del navegador.
+Argos vive en **www.dbcg.es/argos**, como sub-página del sitio (igual que `/kairos`, `/telos` y `/telos/advisor`). Es una herramienta interna: pide el mismo usuario y contraseña que el Telos Advisor (`/api/telos-session`), aparece en el menú y el pie de la web (`index.html`), pero no en `sitemap.xml`, y se sirve con `noindex`. El nombre «DBCG» de la barra lateral y la pantalla de acceso llevan de vuelta a la web. Sin servidor (vista previa o archivo local) funciona en modo local con los datos del navegador.
 
 ### Lista de despliegue
 
