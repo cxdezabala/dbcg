@@ -128,7 +128,8 @@ async function handlePost(req, res) {
       case 'engine-enrich': {
         if (!ai.configured()) return bad(res, 503, 'OPENAI_API_KEY no configurada en Vercel');
         if (!store.available()) return bad(res, 503, 'El motor necesita Vercel KV');
-        return res.status(200).json(await engine.enrichCompanies({ provinciaId: String(body.provinciaId || ''), sectorId: String(body.sectorId || ''), limit: Math.min(3, Math.max(1, Number(body.limit) || 3)), ids: Array.isArray(body.ids) ? body.ids.slice(0, 3) : null, manual: true }));
+        // Una empresa por llamada: cada investigación tarda 1-3 min y Vercel corta a los 300 s.
+        return res.status(200).json(await engine.enrichCompanies({ provinciaId: String(body.provinciaId || ''), sectorId: String(body.sectorId || ''), limit: 1, ids: Array.isArray(body.ids) ? body.ids.slice(0, 1) : null, manual: true }));
       }
       case 'engine-search': {
         if (!ai.configured()) return bad(res, 503, 'OPENAI_API_KEY no configurada en Vercel');

@@ -322,7 +322,8 @@ const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }
 async function api(path, body) {
   const r = await fetch('/api/argos' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' } : { credentials: 'same-origin' });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  if (r.status === 401) window.dispatchEvent(new Event('argos-unauth'));
+  if (!r.ok) throw new Error(r.status === 504 ? 'La investigación tardó demasiado (504); se reintentará con la siguiente.' : j.error || ('HTTP ' + r.status));
   return j;
 }
 
@@ -417,6 +418,11 @@ function App() {
       }
     } catch { setServer(s => ({ ...s, checked: true })); }
   }, [update]);
+  useEffect(() => {
+    const h = () => setServer(sv => ({ ...sv, authed: false }));
+    window.addEventListener('argos-unauth', h);
+    return () => window.removeEventListener('argos-unauth', h);
+  }, []);
   useEffect(() => { refreshServer(); }, [refreshServer]);
 
   // Sincronización diferida al servidor (sólo con sesión).
@@ -494,6 +500,7 @@ function App() {
   const dueResearch = useMemo(() => SRC.dueForResearch(st.companies, S, st.config, st.motor), [st.companies, st.config, st.motor]);
   const quotaUsed = engineData.engine && engineData.engine.investigacion && engineData.engine.investigacion.fecha === new Date().toISOString().slice(0, 10) ? engineData.engine.investigacion.n : 0;
   const quotaLeft = Math.max(0, (Number(st.motor.maxInvestigarDia) || 0) - quotaUsed);
+  useEffect(() => { if (server.authed) setAuto(a => /autenticado|401/i.test(a.error) ? { ...a, error: '' } : a); }, [server.authed]);
   const canAuto = !!(server.authed && server.connectors && server.connectors.anthropic && server.connectors.kv && st.motor.investigarBase);
   useEffect(() => {
     if (!canAuto || autoRef.current || auto.error || !dueResearch.length || !quotaLeft || (job && !job.done)) return;
@@ -506,7 +513,7 @@ function App() {
         if (r.error) setAuto(a => ({ ...a, running: false, error: r.error }));
         else setAuto(a => ({ ...a, running: false, hechas: a.hechas + (r.investigadas || 0), actual: '' }));
         await refreshServer();
-      } catch (e) { setAuto(a => ({ ...a, running: false, error: e.message })); }
+      } catch (e) { setAuto(a => /504/.test(e.message) ? { ...a, running: false, hechas: a.hechas + 1 } : { ...a, running: false, error: e.message }); }
       autoRef.current = false;
     }, 4000);
     return () => clearTimeout(t);
@@ -516,12 +523,21 @@ function App() {
     if (jobRef.current) return;
     jobRef.current = true;
     const zona = (provinciaId ? provById[provinciaId].name : 'España') + ' · ' + (sectorId ? SECTOR[sectorId].label : 'todos los sectores');
-    setJob({ zona, fase: 1, msg: 'Investigando web, decisor, sucesión y cambios de las 3 mejores empresas de la zona…' });
+    setJob({ zona, fase: 1, msg: 'Preparando…' });
     try {
       await api('', { action: 'save-companies', companies: st.companies.filter(c => synced.current.get(c.id) !== JSON.stringify(c)).slice(0, 500) });
-      const r = await api('', { action: 'engine-enrich', provinciaId, sectorId, limit: 3 });
+      let hechas = 0, pendientes = 0, error = '';
+      for (let i = 0; i < 3; i++) {
+        setJob({ zona, fase: 1, msg: `Investigando empresa ${i + 1} de 3: web, decisor, sucesión y cambios…` });
+        try {
+          const r = await api('', { action: 'engine-enrich', provinciaId, sectorId });
+          hechas += r.investigadas || 0; pendientes = r.pendientes || 0;
+          if (r.errores && r.errores.length && !r.investigadas) error = r.errores[0].error;
+          if (!pendientes) break;
+        } catch (e) { error = e.message; if (!/504/.test(e.message)) break; }
+      }
       await refreshServer();
-      setJob({ zona, done: true, investigadas: r.investigadas, pendientes: r.pendientes, error: r.errores && r.errores.length && !r.investigadas ? r.errores[0].error : '' });
+      setJob({ zona, done: true, investigadas: hechas, pendientes, error: hechas ? '' : error });
     } catch (e) { setJob({ zona, done: true, error: e.message }); }
     jobRef.current = false;
   };
@@ -741,7 +757,7 @@ function SearchBox({ ctx }) {
   const mine = job && job.zona === zona;
   const busy = job && !job.done;
   const blocked = !server.authed ? 'Inicia sesión para investigar.' : !cx.anthropic ? 'Falta configurar OPENAI_API_KEY en Vercel (Settings › Environment Variables › Production) y volver a desplegar.' : !cx.kv ? 'Falta conectar Vercel KV al proyecto.' : '';
-  const errText = e => /OPENAI|503/.test(e) ? 'Falta configurar OPENAI_API_KEY en Vercel.' : /KV/.test(e) ? 'Falta conectar Vercel KV.' : /401|sesión/i.test(e) ? 'La sesión ha caducado: vuelve a entrar.' : e;
+  const errText = e => /OPENAI|503/.test(e) ? 'Falta configurar OPENAI_API_KEY en Vercel.' : /KV/.test(e) ? 'Falta conectar Vercel KV.' : /401|sesión|autenticado/i.test(e) ? 'La sesión ha caducado: vuelve a entrar (abajo a la izquierda).' : e;
   return <div className="card search-box"><div className="card-b">
     <div className="xs muted" style={{ textTransform: 'uppercase', letterSpacing: '.06em', fontWeight: 600 }}>Zona seleccionada</div>
     <h3 style={{ margin: '4px 0 10px', fontSize: 19 }}>{zona}</h3>
