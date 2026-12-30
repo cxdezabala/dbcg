@@ -74,3 +74,22 @@ test('candidata aceptada conserva procedencia y verificación como fuentes', () 
   assert.equal(c.fuentes.length, 2);
   assert.ok(c.fuentes.some(f => f.url === 'https://r.es/y'));
 });
+
+test('plan automático: todas las provincias por tamaño de mercado y, en las mayores, por sector', async () => {
+  const { readFileSync } = await import('node:fs');
+  const dirce = JSON.parse(readFileSync(new URL('../data/dirce.json', import.meta.url)));
+  const geo = JSON.parse(readFileSync(new URL('../data/provinces.json', import.meta.url)));
+  const C = require('../catalog.js');
+  const plan = SRC.autoPlan(dirce, geo.provinces, C.SECTORS, SRC.mergeMotor(null));
+  const fase1 = plan.filter(u => u.fase === 1);
+  assert.equal(fase1.length, geo.provinces.length, 'una búsqueda por provincia');
+  assert.equal(fase1[0].provinciaNombre, 'Madrid', 'empieza por el mayor universo');
+  for (let i = 1; i < fase1.length; i++) assert.ok(fase1[i - 1].universo >= fase1[i].universo);
+  const fase2 = plan.filter(u => u.fase === 2);
+  assert.ok(fase2.length > 0 && fase2.every(u => u.universo >= 1000 && u.sectorId));
+  assert.equal(new Set(plan.map(u => u.id)).size, plan.length, 'ids únicos');
+  const due = SRC.dueSegments(plan, { segmentos: { [plan[0].id]: { ultima: new Date().toISOString() } } });
+  assert.equal(due[0].id, plan[1].id, 'lo hecho recientemente no se repite; sigue el orden del plan');
+  const pr = SRC.planProgress(plan, { segmentos: { [plan[0].id]: { ultima: '2026-12-01', nuevas: 4 } } });
+  assert.equal(pr.hechas, 1); assert.equal(pr.porProvincia['28'].nuevas, 4);
+});

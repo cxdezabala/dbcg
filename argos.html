@@ -247,6 +247,13 @@ pre.msg{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.6;
 .pfacts>div:first-child b{color:var(--accent-ink)}
 .pfacts span{font-size:13px;color:var(--muted)}
 .table tr.sel td{background:var(--accent-50)}
+.mstrip{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;padding:10px 0 14px;margin-bottom:4px;border-bottom:1px solid var(--line);font-size:13.5px}
+.mstrip .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--faint);margin-right:-10px}
+.mstrip .dot.on{background:var(--good)}
+.big{font-size:32px;font-weight:700;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
+.big.acc{color:var(--accent-ink)}
+.pbar{height:6px;background:var(--line-2);border-radius:3px;overflow:hidden}
+.pbar>div{height:100%;background:var(--text)}
 .table td.num{white-space:nowrap}
 input[type=file]{font-size:14px;color:var(--muted)}
 input[type=file]::file-selector-button{font:600 14px var(--font);height:36px;padding:0 14px;margin-right:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);color:var(--text);cursor:pointer}
@@ -400,7 +407,10 @@ function loadState() {
 // ---------- App ----------
 function App() {
   const [st, setSt] = useState(loadState);
-  const [view, setView] = useState('atlas');
+  const [view, setViewRaw] = useState('ranking');
+  const [sub, setSub] = useState(null);
+  // setView('ajustes:fuentes') abre una pestaña concreta de una sección.
+  const setView = v => { const [a, b] = String(v).split(':'); setViewRaw(a); setSub(b || null); };
   const [openId, setOpenId] = useState(null);
   const [server, setServer] = useState({ authed: false, connectors: null, checked: false });
   const [toast, setToast] = useState(null);
@@ -507,28 +517,29 @@ function App() {
   const setStage = useCallback((id, stage) => patchCompany(id, c => ({ pipeline: { ...(c.pipeline || {}), stage, updatedAt: new Date().toISOString() } })), [patchCompany]);
 
   const open = openId ? companies.find(c => c.id === openId) : null;
-  const ctx = { st, update, dirce, engineData, setEngineData, companies, filtered, filters, setFilters, geo, provById, provByName, server, refreshServer, notify, setOpenId, patchCompany, setStage, setView };
+  const plan = useMemo(() => geo && dirce ? SRC.autoPlan(dirce, geo.provinces, C.SECTORS, st.motor) : [], [geo, dirce, st.motor]);
+  const ctx = { st, update, dirce, plan, sub, engineData, setEngineData, companies, filtered, filters, setFilters, geo, provById, provByName, server, refreshServer, notify, setOpenId, patchCompany, setStage, setView };
 
   const dueCount = Object.values(st.enrollments).reduce((n, e) => n + (e.paused || e.replied ? 0 : (e.steps || []).filter(s => (s.status === 'pendiente' || s.status === 'aprobado') && new Date(s.due) <= new Date()).length), 0);
   const porRevisar = engineData.candidates.filter(k => k.estado === 'apta' || k.estado === 'incompleta').length;
   const NAV = [
-    ['Mercado', [['atlas', 'Atlas'], ['ranking', 'Priorización', filtered.length]]],
-    ['Prospección', [['motor', 'Motor de búsqueda', porRevisar || null, true], ['contactos', 'Decisores']]],
-    ['Comercial', [['secuencias', 'Secuencias', dueCount || null, true], ['pipeline', 'Pipeline']]],
-    ['Ajustes', [['criterios', 'Criterios y scoring'], ['fuentes', 'Fuentes y ajustes']]]
+    ['ranking', 'Prioridades', filtered.length],
+    ['atlas', 'Mapa'],
+    ['motor', 'Motor', porRevisar || null, true],
+    ['secuencias', 'Contacto', dueCount || null, true],
+    ['pipeline', 'Pipeline'],
+    ['ajustes', 'Ajustes']
   ];
   const navBtn = ([id, label, cnt, hot]) => <button key={id} data-view={id} className={'nav' + (view === id ? ' on' : '')} aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>{label}{cnt ? <span className={'cnt' + (hot ? ' hot' : '')}>{fmtN(cnt)}</span> : null}</button>;
-  const dataViews = ['atlas', 'ranking', 'contactos', 'secuencias', 'pipeline'];
-  const searchViews = ['atlas', 'ranking', 'contactos'];
+  const dataViews = ['ranking', 'secuencias', 'pipeline'];
+  const searchViews = ['atlas', 'ranking'];
   const TITLES = {
-    atlas: ['Atlas de mercado', 'Dónde se concentran las PyMEs que cumplen tus criterios'],
-    ranking: ['Priorización', 'Empresas ordenadas por scoring con los criterios vigentes'],
-    contactos: ['Decisores y contacto', 'Quién decide en cada empresa y por qué canal llegar'],
-    secuencias: ['Secuencias comerciales', 'Tareas de hoy, cadencias activas y plantillas personalizables'],
+    ranking: ['Prioridades', 'Las empresas que encuentra el motor, ordenadas por tus criterios de scoring'],
+    atlas: ['Mapa', 'Dónde están las PyMEs en España y por dónde va el motor'],
+    motor: ['Motor', 'Busca solo en fuentes públicas, verifica cifras y vigila cambios'],
+    secuencias: ['Contacto', 'Decisores, tareas de hoy y mensajes'],
     pipeline: ['Pipeline', 'De empresa identificada a reunión y propuesta'],
-    motor: ['Motor de búsqueda', 'Encuentra empresas reales en fuentes públicas, verifica sus cifras y vigila sus cambios'],
-    criterios: ['Criterios y scoring', 'Qué empresas entran y cómo se priorizan'],
-    fuentes: ['Fuentes y ajustes', 'Conexión, importación, remitente y cumplimiento']
+    ajustes: ['Ajustes', 'Criterios, fuentes y conexión']
   };
 
   if (!geo) return <div className="empty" style={{ paddingTop: 120 }}><span className="spin" /> Cargando Argos…</div>;
@@ -536,14 +547,15 @@ function App() {
     <div className="app">
       <aside className="side">
         <div className="brand"><b>Argos</b><span>Radar de PyMEs · DBCG</span></div>
-        {NAV.map(([g, items]) => <React.Fragment key={g}><div className="nav-g">{g}</div>{items.map(navBtn)}</React.Fragment>)}
+        <div style={{ height: 8 }} />
+        {NAV.map(navBtn)}
         <div className="side-foot">
-          {server.authed ? <><span className="dot on" />Conectado<div className="xs muted" style={{ overflowWrap: 'anywhere' }}>{server.email}</div></> : <><span className="dot" />Modo local · <a href="#" onClick={e => { e.preventDefault(); setView('fuentes'); }}>Conectar</a></>}
+          {server.authed ? <><span className="dot on" />Conectado<div className="xs muted" style={{ overflowWrap: 'anywhere' }}>{server.email}</div></> : <><span className="dot" />Modo local · <a href="#" onClick={e => { e.preventDefault(); setView('ajustes:datos'); }}>Conectar</a></>}
           <div style={{ marginTop: 6 }}>{fmtN(st.companies.length)} empresas en el radar</div>
         </div>
       </aside>
       <main className="main">
-        <nav className="mnav" aria-label="Secciones">{NAV.flatMap(([, items]) => items).map(navBtn)}</nav>
+        <nav className="mnav" aria-label="Secciones">{NAV.map(navBtn)}</nav>
         <div className="top">
           <div><h1>{TITLES[view][0]}</h1><div className="sub">{TITLES[view][1]}</div></div>
           <div className="grow" />
@@ -552,16 +564,15 @@ function App() {
         {(view === 'atlas' || view === 'ranking') && st.companies.length > 0 && <FilterBar ctx={ctx} />}
         {view === 'atlas' && st.companies.length === 0 && <FilterBar ctx={ctx} market />}
         <div className="content">
+          {(view === 'ranking' || view === 'atlas') && <MotorStrip ctx={ctx} />}
           {st.companies.length === 0 && dataViews.includes(view) && view !== 'atlas' ? <Onboarding ctx={ctx} /> : <>
           {view === 'atlas' && <AtlasView ctx={ctx} />}
           {view === 'ranking' && <RankingView ctx={ctx} />}
-          {view === 'contactos' && <ContactsView ctx={ctx} />}
           {view === 'secuencias' && <SequencesView ctx={ctx} />}
           {view === 'pipeline' && <PipelineView ctx={ctx} />}
           </>}
-          {view === 'criterios' && <CriteriaView ctx={ctx} />}
           {view === 'motor' && <EngineView ctx={ctx} />}
-          {view === 'fuentes' && <SourcesView ctx={ctx} />}
+          {view === 'ajustes' && <SettingsView ctx={ctx} />}
         </div>
       </main>
       {open && <CompanyDrawer ctx={ctx} c={open} onClose={() => setOpenId(null)} />}
@@ -603,19 +614,44 @@ function FilterBar({ ctx, market }) {
 
 // Primer uso: el radar está vacío y Argos no inventa datos.
 function Onboarding({ ctx }) {
-  const go = v => e => { e.preventDefault(); ctx.setView(v); };
+  const eng = useEngine(ctx);
+  const pr = SRC.planProgress(ctx.plan, ctx.engineData.engine);
+  const next = SRC.dueSegments(ctx.plan, ctx.engineData.engine)[0];
   return <div className="onb">
     <div>
-      <h2>Tu radar todavía no tiene empresas</h2>
-      <p>Argos sólo trabaja con empresas reales y cada dato lleva su fuente. Empieza por el motor de búsqueda: elige un sector y una provincia, y Argos buscará en asociaciones, cámaras, premios, rankings del Registro Mercantil, BORME y prensa.</p>
-      <button className="btn btn-p" onClick={go('motor')}>Configurar el motor de búsqueda</button>
+      <h2>El motor busca las empresas por ti</h2>
+      <p>No hay que elegir zonas ni sectores. Argos recorre España empezando por las provincias con más PyMEs (INE), busca en asociaciones, cámaras, premios, rankings, BORME y prensa, verifica ventas, plantilla y antigüedad con fuente, y lo que cumple tus criterios aparece aquí ya puntuado y ordenado.</p>
+      {eng.can ? <button className="btn btn-p" disabled={!!eng.busy} onClick={() => eng.step()}>{eng.busy ? <><span className="spin" /> Buscando{next ? ' en ' + next.provinciaNombre : ''} (1-3 min)…</> : 'Empezar ahora' + (next ? ' · ' + next.provinciaNombre : '')}</button>
+        : <button className="btn btn-p" onClick={() => ctx.setView('ajustes:datos')}>Conectar el motor</button>}
+      <div className="xs muted" style={{ marginTop: 10 }}>{eng.can ? `Después sigue solo cada día laborable. Plan: ${fmtN(pr.total)} búsquedas, ${fmtN(pr.hechas)} hechas.` : 'El motor funciona en el servidor: necesita la clave de Claude y la base de datos (Vercel KV).'}</div>
     </div>
     <ol>
-      <li><i>1</i><div><b>Motor de búsqueda</b><br /><span>Segmentos sector × provincia, verificación y vigilancia</span></div><a href="#" onClick={go('motor')}>Abrir</a></li>
-      <li><i>2</i><div><b>Importar un CSV</b><br /><span>Exportación de SABI, eInforma o tu propio listado</span></div><a href="#" onClick={go('fuentes')}>Importar</a></li>
-      <li><i>3</i><div><b>Alta manual</b><br /><span>Una empresa concreta que ya conoces</span></div><a href="#" onClick={go('fuentes')}>Añadir</a></li>
-      <li><i>4</i><div><b>Criterios y scoring</b><br /><span>Ventas, trayectoria y empleados: ajústalos cuando quieras</span></div><a href="#" onClick={go('criterios')}>Revisar</a></li>
+      <li><i>1</i><div><b>Busca</b><br /><span>Provincia a provincia, de mayor a menor mercado; luego sector a sector</span></div></li>
+      <li><i>2</i><div><b>Verifica</b><br /><span>Ventas 7,5-20 M€, 12-50 empleados, más de 20 años, con URL</span></div></li>
+      <li><i>3</i><div><b>Prioriza</b><br /><span>Scoring: ventas 35 %, trayectoria 20 %, empleados 45 %</span></div><a href="#" onClick={e => { e.preventDefault(); ctx.setView('ajustes:criterios'); }}>Ajustar</a></li>
+      <li><i>4</i><div><b>¿Ya tienes un listado?</b><br /><span>Importa un CSV de SABI, eInforma o propio</span></div><a href="#" onClick={e => { e.preventDefault(); ctx.setView('ajustes:datos'); }}>Importar</a></li>
     </ol>
+  </div>;
+}
+
+// Franja de estado del motor, encima de Prioridades y Mapa.
+function MotorStrip({ ctx }) {
+  const { plan, engineData, st, setView } = ctx;
+  if (!plan.length) return null;
+  const pr = SRC.planProgress(plan, engineData.engine);
+  const provs = Object.values(pr.porProvincia);
+  const recorridas = plan.filter(u => u.fase === 1 && pr.porProvincia[u.provinciaId] && (engineData.engine?.segmentos?.[u.id]?.ultima)).length;
+  const next = SRC.dueSegments(plan, engineData.engine)[0];
+  const cands = engineData.candidates || [];
+  return <div className="mstrip">
+    <span className={'dot' + (st.motor.activo ? ' on' : '')} />
+    <b>{st.motor.activo ? 'Motor activo' : 'Motor en pausa'}</b>
+    <span>{fmtN(recorridas)} de {fmtN(provs.length)} provincias recorridas</span>
+    <span>{fmtN(cands.length)} empresas encontradas por el motor</span>
+    <span>{fmtN(st.companies.length)} en Prioridades</span>
+    {next && <span className="muted">Siguiente: {next.provinciaNombre}{next.sectorNombre ? ' · ' + next.sectorNombre : ''}</span>}
+    <div style={{ flex: 1 }} />
+    <a href="#" onClick={e => { e.preventDefault(); setView('motor'); }}>Ver el motor</a>
   </div>;
 }
 
@@ -666,7 +702,10 @@ function SpainMap({ geo, values, metric, selected, onSelect, fmt, tip }) {
 //  · Mi radar: las empresas reales que Argos ya tiene, con su scoring.
 // Desde una provincia se crea un segmento del motor de búsqueda.
 function AtlasView({ ctx }) {
-  const { filtered, filters, setFilters, geo, setOpenId, dirce, provById, st, update, notify, setView } = ctx;
+  const { filtered, filters, setFilters, geo, setOpenId, dirce, provById, st, setView, plan, engineData } = ctx;
+  const prog = SRC.planProgress(plan, engineData.engine);
+  const queue = SRC.dueSegments(plan, engineData.engine);
+  const qPos = id => { const i = queue.findIndex(u => u.provinciaId === id && u.fase === 1); return i < 0 ? null : i + 1; };
   const hasRadar = st.companies.length > 0;
   const [layerPick, setLayer] = useState(null);
   const layer = !hasRadar ? 'mercado' : (layerPick || 'radar');
@@ -727,20 +766,13 @@ function AtlasView({ ctx }) {
     .sort((a, b) => isM ? (b.m.u || 0) - (a.m.u || 0) : b.r.count - a.r.count || (b.m.u || 0) - (a.m.u || 0));
   const topList = inSel.sort((a, b) => b.sc.score - a.sc.score).slice(0, 8);
 
-  const sector = filters.sectores.length === 1 ? filters.sectores[0] : '';
-  const segExists = (st.motor.segmentos || []).some(x => x.provinciaId === sel && (x.sectorId || '') === sector);
-  const createSegment = () => {
-    const p = provById[sel];
-    if (!segExists) update(s => ({ ...s, motor: { ...s.motor, segmentos: [...(s.motor.segmentos || []), { id: 'seg-' + Date.now().toString(36), sectorId: sector, sectorNombre: sector ? SECTOR[sector].label : '', provinciaId: p.id, provinciaNombre: p.name, ccaa: p.ccaa, frecuenciaDias: 30, activo: true }] } }));
-    notify(segExists ? 'Ese segmento ya existe en el motor' : 'Segmento creado: ' + (sector ? SECTOR[sector].label + ' · ' : '') + p.name);
-    setView('motor');
-  };
   const pick = id => setFilters({ ...filters, provincia: id });
 
   const tip = (id, v) => isM ? <>
     <div>10 a 49 asalariados: <b style={{ display: 'inline' }}>{fmtN(v.u || 0)}</b></div>
     <div>10-19: {fmtN(v.e10 || 0)} · 20-49: {fmtN(v.e20 || 0)}</div>
     <div>Peso en el tejido: {fmtP(v.peso || 0)}</div>
+    {prog.porProvincia[id] && <div style={{ opacity: .75 }}>Motor: {prog.porProvincia[id].hechas} de {prog.porProvincia[id].total} búsquedas</div>}
     {hasRadar && <div>En tu radar: {fmtN(v.radar || 0)} ({fmtP(v.cob || 0, 2)})</div>}
   </> : <>
     <div>En el radar: <b style={{ display: 'inline' }}>{fmtN(v.count || 0)}</b></div>
@@ -752,7 +784,7 @@ function AtlasView({ ctx }) {
 
   return (
     <>
-      {!hasRadar && <div className="banner info"><div><b>Tu radar aún está vacío, así que el mapa muestra el mercado total según el INE.</b> Pulsa una provincia y crea un segmento: el motor de búsqueda buscará en ella empresas reales que cumplan tus criterios.</div></div>}
+
       <div className="kpis">
         {isM ? <>
           <div><div className="v">{fmtN(uScope)}</div><div className="l">Empresas de 10 a 49 asalariados · {scopeName}</div></div>
@@ -794,8 +826,9 @@ function AtlasView({ ctx }) {
                 <div><b>{fmtN(mkt[sel].e20)}</b><span>de 20 a 49</span></div>
                 <div><b>{fmtN((agg[sel] || {}).count || 0)}</b><span>en tu radar ({fmtP(mkt[sel].cob || 0, 2)})</span></div>
               </div>}
-              <button className="btn btn-p" style={{ width: '100%', marginTop: 14 }} onClick={createSegment}>{segExists ? 'Ver el segmento en el motor' : 'Buscar empresas aquí' + (sector ? ' · ' + SECTOR[sector].label : '')}</button>
-              <div className="xs muted" style={{ marginTop: 6 }}>{sector ? 'Usa el sector filtrado.' : 'Filtra un sector arriba para acotar la búsqueda.'} El motor busca en asociaciones, cámaras, premios, rankings, BORME y prensa de la provincia.</div>
+              {(() => { const g = prog.porProvincia[sel]; const q = qPos(sel); return <div className="small" style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line-2)' }}>
+                <b>Motor:</b> {g && g.hechas ? <>{fmtN(g.hechas)} de {fmtN(g.total)} búsquedas hechas · {fmtN(g.nuevas)} empresas nuevas · última {fmtDate(g.ultima)}</> : q ? <>en cola, posición {fmtN(q)} de {fmtN(queue.length)}</> : 'sin búsquedas previstas'}
+              </div>; })()}
             </div>
           </div> : null}
           <div className="card">
@@ -1412,10 +1445,11 @@ function ContactsView({ ctx }) {
 
 // ---------- Secuencias ----------
 function SequencesView({ ctx }) {
-  const [tab, setTab] = useState('hoy');
+  const [tab, setTab] = useState(ctx.sub || 'hoy');
   return <>
-    <div className="tabs" style={{ marginTop: 0, borderBottom: '1px solid var(--line)' }}>{[['hoy', 'Tareas de hoy'], ['activas', 'Secuencias activas'], ['plantillas', 'Plantillas']].map(([k, l]) => <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
+    <div className="tabs" style={{ marginTop: 0, borderBottom: '1px solid var(--line)' }}>{[['hoy', 'Tareas de hoy'], ['decisores', 'Decisores'], ['activas', 'Secuencias activas'], ['plantillas', 'Mensajes']].map(([k, l]) => <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
     {tab === 'hoy' && <TodayTasks ctx={ctx} />}
+    {tab === 'decisores' && <ContactsView ctx={ctx} />}
     {tab === 'activas' && <ActiveSequences ctx={ctx} />}
     {tab === 'plantillas' && <TemplatesEditor ctx={ctx} />}
   </>;
@@ -1650,6 +1684,28 @@ function SuccessionMethod() {
 }
 
 // ---------- Fuentes y ajustes ----------
+function SettingsView({ ctx }) {
+  const [tab, setTab] = useState(ctx.sub || 'criterios');
+  return <>
+    <div className="tabs" style={{ marginTop: 0, borderBottom: '1px solid var(--line)' }}>{[['criterios', 'Criterios y scoring'], ['motor', 'Motor y fuentes'], ['datos', 'Datos, conexión y envío']].map(([k, l]) => <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
+    {tab === 'criterios' && <CriteriaView ctx={ctx} />}
+    {tab === 'motor' && <><MotorSettingsCard ctx={ctx} /><SourceFamiliesCard ctx={ctx} /></>}
+    {tab === 'datos' && <SourcesView ctx={ctx} />}
+  </>;
+}
+
+function MotorSettingsCard({ ctx }) {
+  const { st, update } = ctx;
+  const motor = st.motor;
+  const setMotor = p => update(s => ({ ...s, motor: { ...s.motor, ...p } }));
+  return <div className="card"><div className="card-h"><h3>Funcionamiento del motor</h3></div><div className="card-b grid" style={{ gap: 10 }}>
+    <label className="row small"><input type="checkbox" checked={motor.activo} onChange={e => setMotor({ activo: e.target.checked })} /> Buscar automáticamente cada día laborable</label>
+    <label className="row small"><input type="checkbox" checked={motor.autoAlta} onChange={e => setMotor({ autoAlta: e.target.checked })} /> Las empresas que cumplen todos los criterios pasan solas a Prioridades</label>
+    <label className="row small">Repetir cada búsqueda cada <input className="input" style={{ width: 70 }} type="number" min="30" value={motor.repetirDias} onChange={e => setMotor({ repetirDias: Number(e.target.value) || 120 })} /> días</label>
+    <label className="row small">Vigilar cada empresa priorizada cada <input className="input" style={{ width: 70 }} type="number" min="7" value={motor.vigilanciaDias} onChange={e => setMotor({ vigilanciaDias: Number(e.target.value) || 30 })} /> días</label>
+  </div></div>;
+}
+
 function SourcesView({ ctx }) {
   const { st, update, server, refreshServer, notify } = ctx;
   return <>
@@ -1664,9 +1720,6 @@ function SourcesView({ ctx }) {
       </div></div>
     </div>
     <ImportCard ctx={ctx} />
-    <div className="card"><div className="card-h"><h3>2 · Motor de búsqueda</h3><span className="hint">Asociaciones, cámaras, empresa familiar, premios, rankings, BORME, prensa</span></div><div className="card-b small">
-      El descubrimiento de empresas, su verificación y la vigilancia periódica viven ahora en su propia sección. <a href="#" onClick={e => { e.preventDefault(); ctx.setView('motor'); }}>Abrir el Motor de búsqueda →</a>
-    </div></div>
     <ManualCompanyCard ctx={ctx} />
     <div className="grid g-2">
       <div className="card"><div className="card-h"><h3>Remitente y firma</h3></div><div className="card-b">
@@ -1835,78 +1888,70 @@ function useEngine(ctx) {
     } catch (e) { notify('Error: ' + e.message); }
     finally { setBusy(null); }
   };
-  return { busy, can, run };
+  const step = () => run('step', { action: 'engine-step' }, r => r.tipo === 'cosecha' ? (r.error ? 'Error: ' + r.error : `${r.provincia}${r.sector ? ' · ' + r.sector : ''}: ${r.nuevas || 0} empresas nuevas`) : r.tipo === 'verificacion' ? `${r.verificadas} verificadas · ${r.altas} pasan a Prioridades` : 'El motor está al día');
+  return { busy, can, run, step };
 }
 
 function EngineView({ ctx }) {
-  const { st, update, server, engineData } = ctx;
-  const motor = st.motor;
-  const setMotor = p => update(s => ({ ...s, motor: { ...s.motor, ...p } }));
+  const { st, server, engineData, plan } = ctx;
   const eng = useEngine(ctx);
   const cx = server.connectors || {};
+  const est = (engineData.engine && engineData.engine.segmentos) || {};
+  const pr = SRC.planProgress(plan, engineData.engine);
+  const queue = SRC.dueSegments(plan, engineData.engine);
+  const cands = engineData.candidates || [];
+  const aceptadas = cands.filter(k => k.estado === 'aceptada').length;
+  const provRows = plan.filter(u => u.fase === 1).map(u => ({ u, g: pr.porProvincia[u.provinciaId] || {} }));
+  const [all, setAll] = useState(false);
+  // Búsqueda continua mientras la pestaña esté abierta: encadena pasos del
+  // plan uno tras otro (el cron de Vercel Hobby sólo corre una vez al día).
+  const [loop, setLoop] = useState(false);
+  useEffect(() => {
+    if (!loop || eng.busy || !eng.can) return;
+    if (!queue.length && !cands.some(k => k.estado === 'pendiente')) { setLoop(false); ctx.notify('El plan está al día'); return; }
+    const t = setTimeout(() => eng.step(), 1500);
+    return () => clearTimeout(t);
+  }, [loop, eng.busy, eng.can, queue.length]);
   return <>
     <div className="card"><div className="card-b">
-      <div className="pipeline-steps">
-        {[['1', 'Segmentos', 'Sector × provincia que DBCG quiere cubrir'], ['2', 'Cosecha', 'Asociaciones y sus publicaciones, cámaras, empresa familiar, premios, rankings, prensa'], ['3', 'Verificación', 'Ventas, empleados y año de constitución con URL (Registro Mercantil, BORME)'], ['4', 'Clasificación', 'Criterios vigentes: cumple, faltan datos o fuera'], ['5', 'Vigilancia', 'BORME y prensa de cada empresa del radar: relevos, ceses, ventas, cuentas']].map(([n, t, d]) => <div key={n} className="pstep"><b><span>{n}</span>{t}</b><div className="xs muted">{d}</div></div>)}
+      <div className="row wrap" style={{ gap: 28, alignItems: 'flex-end' }}>
+        <div><div className="big">{fmtN(pr.hechas)} <span className="muted" style={{ fontSize: 18 }}>de {fmtN(pr.total)}</span></div><div className="small muted">búsquedas del plan hechas</div></div>
+        <div><div className="big">{fmtN(cands.length)}</div><div className="small muted">empresas encontradas</div></div>
+        <div><div className="big acc">{fmtN(aceptadas)}</div><div className="small muted">cumplen y pasaron a Prioridades</div></div>
+        <div style={{ flex: 1 }} />
+        <label className="row small" title="Encadena búsquedas sin esperar al cron diario. Cada búsqueda tarda 1-3 minutos y consume unas 12 búsquedas web."><input type="checkbox" disabled={!eng.can} checked={loop} onChange={e => setLoop(e.target.checked)} /> Seguir buscando mientras esta pestaña esté abierta</label>
+        <button className="btn btn-p" disabled={!eng.can || !!eng.busy} onClick={() => eng.step()}>{eng.busy === 'step' ? <><span className="spin" /> Buscando (1-3 min)…</> : 'Buscar ahora' + (queue[0] ? ' · ' + queue[0].provinciaNombre + (queue[0].sectorNombre ? ' · ' + queue[0].sectorNombre : '') : '')}</button>
       </div>
-      <div className="row wrap" style={{ marginTop: 14, gap: 18 }}>
-        <label className="row small"><input type="checkbox" checked={motor.activo} onChange={e => setMotor({ activo: e.target.checked })} /> Ejecución automática diaria (cron de días laborables, 8:30 UTC)</label>
-        <label className="row small"><input type="checkbox" checked={motor.autoAlta} onChange={e => setMotor({ autoAlta: e.target.checked })} /> Las candidatas que cumplen criterios entran solas al radar</label>
-        <label className="row small">Vigilar cada empresa cada <input className="input" style={{ width: 64 }} type="number" min="7" value={motor.vigilanciaDias} onChange={e => setMotor({ vigilanciaDias: Number(e.target.value) || 30 })} /> días</label>
-      </div>
-      {!eng.can && <div className="banner warn" style={{ marginTop: 12 }}><div>El motor se ejecuta en el servidor: necesita sesión iniciada, <b>ANTHROPIC_API_KEY</b> (búsqueda web con Claude) y <b>Vercel KV</b> (candidatas y estado). {server.authed ? <>Estado: Claude {cx.anthropic ? '●' : '○'} · KV {cx.kv ? '●' : '○'}.</> : <a href="#" onClick={e => { e.preventDefault(); ctx.setView('fuentes'); }}>Conectar →</a>} Puedes preparar segmentos y fuentes ahora; se guardan y se usan al conectar.</div></div>}
+      <div className="pbar" style={{ marginTop: 16 }}><div style={{ width: (pr.total ? pr.hechas / pr.total * 100 : 0) + '%' }} /></div>
+      <div className="small muted" style={{ marginTop: 10, lineHeight: 1.55 }}>El motor recorre solo las {fmtN(provRows.length)} provincias, de la que tiene más PyMEs a la que menos según el INE, y después cada sector en las provincias con más de {fmtN(st.motor.minUniversoSector)} empresas de 10 a 49 asalariados. Repite cada búsqueda cada {st.motor.repetirDias} días. Lo que cumple tus criterios {st.motor.autoAlta ? 'pasa solo a Prioridades, ya puntuado' : 'queda para que lo confirmes'}. {st.motor.activo ? 'Funciona solo cada día laborable (una o dos búsquedas por día con el plan gratuito de Vercel; con el Pro y un cron horario, unas 20 al día).' : <b>La búsqueda automática está en pausa (Ajustes).</b>}</div>
+      {!eng.can && <div className="banner warn" style={{ marginTop: 12 }}><div>El motor funciona en el servidor: necesita sesión iniciada, <b>ANTHROPIC_API_KEY</b> y <b>Vercel KV</b>. {server.authed ? <>Estado: Claude {cx.anthropic ? '●' : '○'} · KV {cx.kv ? '●' : '○'}.</> : <a href="#" onClick={e => { e.preventDefault(); ctx.setView('ajustes:datos'); }}>Conectar</a>}</div></div>}
     </div></div>
-    <SegmentsCard ctx={ctx} eng={eng} />
-    <CandidatesCard ctx={ctx} eng={eng} />
     <div className="grid g-2">
-      <WatchCard ctx={ctx} eng={eng} />
-      <RunsCard ctx={ctx} />
+      <div className="card"><div className="card-h"><h3>Recorrido por provincia</h3><span className="hint">Orden del plan: más mercado primero</span></div>
+        <div className="tw" style={{ maxHeight: all ? 'none' : 520, overflowY: 'auto' }}><table className="table"><thead><tr><th>Provincia</th><th className="num">PyMEs (INE)</th><th className="num">Búsquedas</th><th className="num">Nuevas</th><th>Última</th></tr></thead><tbody>
+          {(all ? provRows : provRows.slice(0, 15)).map(({ u, g }) => <tr key={u.id}><td><b>{u.provinciaNombre}</b></td><td className="num">{fmtN(u.universo)}</td><td className="num">{fmtN(g.hechas || 0)} / {fmtN(g.total || 0)}</td><td className="num">{fmtN(g.nuevas || 0)}</td><td className="small">{g.ultima ? fmtDate(g.ultima) : <span className="muted">{est[u.id]?.error ? 'Error' : 'Pendiente'}</span>}</td></tr>)}
+        </tbody></table></div>
+        {!all && provRows.length > 15 && <div className="card-b" style={{ paddingTop: 8 }}><a href="#" className="small" onClick={e => { e.preventDefault(); setAll(true); }}>Ver las {provRows.length} provincias</a></div>}
+      </div>
+      <div className="grid" style={{ alignContent: 'start' }}>
+        <div className="card"><div className="card-h"><h3>Próximas búsquedas</h3></div><div className="card-b" style={{ paddingTop: 6 }}>
+          {queue.slice(0, 6).map((u, i) => <div key={u.id} className="row small" style={{ padding: '7px 0', borderBottom: '1px solid var(--line-2)' }}><span className="muted" style={{ width: 20 }}>{i + 1}</span><b>{u.provinciaNombre}</b><span className="muted">{u.sectorNombre || 'todos los sectores'}</span></div>)}
+          {!queue.length && <div className="small muted">El plan está al día.</div>}
+        </div></div>
+        <RunsCard ctx={ctx} />
+      </div>
     </div>
-    <SourceFamiliesCard ctx={ctx} />
+    <CandidatesCard ctx={ctx} eng={eng} />
+    <WatchCard ctx={ctx} eng={eng} />
   </>;
-}
-
-function SegmentsCard({ ctx, eng }) {
-  const { st, update, geo, provById, engineData } = ctx;
-  const [f, setF] = useState({ sector: '', provincia: '', frecuenciaDias: 30 });
-  const motor = st.motor;
-  const est = (engineData.engine && engineData.engine.segmentos) || {};
-  const setSegs = fn => update(s => ({ ...s, motor: { ...s.motor, segmentos: fn(s.motor.segmentos || []) } }));
-  const add = () => {
-    const p = provById[f.provincia];
-    const seg = { id: 'seg-' + Date.now().toString(36), sectorId: f.sector, sectorNombre: f.sector ? SECTOR[f.sector].label : '', provinciaId: f.provincia, provinciaNombre: p ? p.name : '', ccaa: p ? p.ccaa : '', frecuenciaDias: Number(f.frecuenciaDias), activo: true };
-    if (motor.segmentos.some(x => x.sectorId === seg.sectorId && x.provinciaId === seg.provinciaId)) return ctx.notify('Ese segmento ya existe');
-    setSegs(l => [...l, seg]);
-  };
-  return <div className="card"><div className="card-h"><h3>Segmentos vigilados</h3><span className="hint">El motor recorre cada segmento con la frecuencia indicada y recuerda las fuentes que encuentra</span></div><div className="card-b">
-    <div className="row wrap" style={{ gap: 8 }}>
-      <select className="select" style={{ width: 250 }} value={f.sector} onChange={e => setF({ ...f, sector: e.target.value })}><option value="">Cualquier sector</option>{C.SECTORS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
-      <select className="select" style={{ width: 200 }} value={f.provincia} onChange={e => setF({ ...f, provincia: e.target.value })}><option value="">Toda España</option>{[...geo.provinces].sort((a, b) => a.name.localeCompare(b.name)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-      <select className="select" style={{ width: 150 }} value={f.frecuenciaDias} onChange={e => setF({ ...f, frecuenciaDias: e.target.value })}>{[15, 30, 60, 90].map(d => <option key={d} value={d}>Cada {d} días</option>)}</select>
-      <button className="btn btn-p" onClick={add}>Añadir segmento</button>
-    </div>
-    <div className="xs muted" style={{ marginTop: 6 }}>Consejo: segmentos acotados (un sector en una provincia) dan mejores resultados que «cualquier sector · toda España». Cada pasada cuesta unas 12 búsquedas web.</div>
-    {motor.segmentos.length > 0 && <table className="table" style={{ marginTop: 12 }}><thead><tr><th>Segmento</th><th>Frecuencia</th><th>Última pasada</th><th>Resultado</th><th></th></tr></thead><tbody>
-      {motor.segmentos.map(sg => { const e = est[sg.id] || {}; return <tr key={sg.id} style={{ opacity: sg.activo === false ? .5 : 1 }}>
-        <td><b>{sg.sectorNombre || 'Cualquier sector'}</b> · {sg.provinciaNombre || 'Toda España'}</td>
-        <td className="small">{sg.frecuenciaDias} días</td>
-        <td className="small">{fmtDate(e.ultima)}</td>
-        <td className="small">{e.error ? <span className="tag bad" title={e.error}>Error</span> : e.ultima ? <>{e.nuevas} nuevas de {e.encontradas}{e.fuentesNuevas ? ' · ' + e.fuentesNuevas + ' fuentes nuevas' : ''}</> : <span className="muted">Pendiente</span>}</td>
-        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-          <button className="btn btn-s btn-sm" disabled={!eng.can || !!eng.busy} onClick={() => eng.run('h-' + sg.id, { action: 'engine-harvest', segmentId: sg.id }, r => `${r.nuevas} candidatas nuevas · ${r.fuentesNuevas} fuentes nuevas`)}>{eng.busy === 'h-' + sg.id ? <><span className="spin" /> Buscando (1-3 min)…</> : 'Buscar ahora'}</button>{' '}
-          <button className="btn btn-g btn-sm" onClick={() => setSegs(l => l.map(x => x.id === sg.id ? { ...x, activo: x.activo === false } : x))}>{sg.activo === false ? 'Reanudar' : 'Pausar'}</button>
-          <button className="btn btn-g btn-sm" aria-label="Quitar segmento" onClick={() => setSegs(l => l.filter(x => x.id !== sg.id))}>✕</button>
-        </td></tr>; })}
-    </tbody></table>}
-  </div></div>;
 }
 
 function CandidatesCard({ ctx, eng }) {
   const { st, engineData, provByName } = ctx;
-  const [estado, setEstado] = useState('apta');
+  const [estado, setEstado] = useState('incompleta');
   const [sel, setSel] = useState([]);
   const cands = engineData.candidates || [];
-  const segName = Object.fromEntries((st.motor.segmentos || []).map(s => [s.id, (s.sectorNombre || 'Cualquier sector') + ' · ' + (s.provinciaNombre || 'España')]));
+  const segName = Object.fromEntries(ctx.plan.map(s => [s.id, (s.sectorNombre || 'Todos los sectores') + ' · ' + (s.provinciaNombre || 'España')]));
   const counts = {}; cands.forEach(k => { counts[k.estado] = (counts[k.estado] || 0) + 1; });
   const rows = cands.filter(k => k.estado === estado).sort((a, b) => (b.origenes || []).length - (a.origenes || []).length);
   const toggle = id => setSel(s => s.includes(id) ? s.filter(x => x !== id) : [...s, id]);
@@ -1917,14 +1962,14 @@ function CandidatesCard({ ctx, eng }) {
     eng.run('accept', { action: 'candidates-accept', ids: list, overrides }, r => r.companies.length + ' empresas añadidas al radar').then(() => setSel([]));
   };
   const Crit = ({ k, f, v, fmt }) => { const c = (k.criterios || {})[f === 'fundacion' ? 'antiguedad' : f]; const vu = ((k.verificacion || {})[f] || {}).url; const [ic, col] = CRIT_ICON[c] || ['', '']; return <td className="num">{v != null ? fmt(v) : '—'} {c && <b style={{ color: col }} title={c}>{ic}</b>}{vu && <div className="src"><a href={vu} target="_blank" rel="noopener">fuente</a></div>}</td>; };
-  return <div className="card"><div className="card-h"><h3>Candidatas</h3><span className="hint">Todo con la URL donde apareció cada empresa y cada cifra</span></div><div className="card-b">
+  return <div className="card"><div className="card-h"><h3>Empresas encontradas</h3><span className="hint">«Faltan datos»: el motor no pudo confirmar alguna cifra; revísalas o verifícalas de nuevo. Cada dato con su URL.</span></div><div className="card-b">
     <div className="chips">{['pendiente', 'apta', 'incompleta', 'fuera', 'aceptada', 'descartada'].map(e => <button key={e} className={'chip' + (estado === e ? ' on' : '')} onClick={() => { setEstado(e); setSel([]); }}>{SRC.CAND_LABELS[e]} · {counts[e] || 0}</button>)}</div>
     <div className="row wrap" style={{ gap: 8, marginTop: 10 }}>
       {(estado === 'pendiente' || estado === 'incompleta') && <button className="btn btn-s btn-sm" disabled={!eng.can || !!eng.busy || (estado === 'incompleta' && !ids.length)} onClick={() => eng.run('verify', { action: 'engine-verify', ids }, r => `${r.verificadas} verificadas · ${r.aptas} cumplen · ${r.altas} al radar`)}>{eng.busy === 'verify' ? <><span className="spin" /> Verificando…</> : ids.length ? `Verificar ${ids.length}` : 'Verificar siguientes pendientes'}</button>}
       {estado !== 'aceptada' && <button className="btn btn-p btn-sm" disabled={!ids.length || !!eng.busy} onClick={() => accept(ids)}>Añadir {ids.length || ''} al radar</button>}
       {estado !== 'descartada' && estado !== 'aceptada' && <button className="btn btn-g btn-sm" disabled={!ids.length || !!eng.busy} onClick={() => eng.run('reject', { action: 'candidates-reject', ids }, () => 'Descartadas: el motor no las volverá a proponer').then(() => setSel([]))}>Descartar</button>}
     </div>
-    {rows.length === 0 ? <div className="empty small" style={{ padding: 24 }}>{cands.length ? 'Nada en este estado.' : 'Aún no hay candidatas. Añade un segmento y pulsa «Buscar ahora», o espera a la pasada automática.'}</div> :
+    {rows.length === 0 ? <div className="empty small" style={{ padding: 24 }}>{cands.length ? 'Nada en este estado.' : 'Aún no hay empresas encontradas. Pulsa «Buscar ahora» o espera a la búsqueda automática.'}</div> :
       <table className="table" style={{ marginTop: 10 }}><thead><tr><th style={{ width: 24 }}><input type="checkbox" checked={ids.length === rows.length} onChange={e => setSel(e.target.checked ? rows.map(r => r.id) : [])} /></th><th>Empresa</th><th>Procedencia</th><th className="num">Ventas</th><th className="num">Empl.</th><th className="num">Fund.</th></tr></thead><tbody>
         {rows.slice(0, 200).map(k => <tr key={k.id}>
           <td><input type="checkbox" checked={sel.includes(k.id)} onChange={() => toggle(k.id)} /></td>
@@ -1942,7 +1987,7 @@ function WatchCard({ ctx, eng }) {
   const { st, companies, setOpenId } = ctx;
   const due = SRC.dueForWatch(st.companies, st.motor);
   const events = companies.flatMap(c => (c.eventos || []).map(e => ({ ...e, c }))).sort((a, b) => (b.fecha || b.detectado || '') < (a.fecha || a.detectado || '') ? -1 : 1).slice(0, 12);
-  return <div className="card"><div className="card-h"><h3>Vigilancia del radar</h3><span className="hint">{due.length} empresas pendientes de revisar</span></div><div className="card-b">
+  return <div className="card"><div className="card-h"><h3>Vigilancia de las empresas priorizadas</h3><span className="hint">BORME y prensa: relevos, ceses, ventas, cuentas · {due.length} pendientes</span></div><div className="card-b">
     <button className="btn btn-s btn-sm" disabled={!eng.can || !!eng.busy || !due.length} onClick={() => eng.run('watch', { action: 'engine-watch', ids: due.slice(0, Math.max(1, st.motor.maxVigilarPorPasada)).map(c => c.id) }, r => (r.revisadas || []).length + ' empresas revisadas')}>{eng.busy === 'watch' ? <><span className="spin" /> Revisando…</> : `Vigilar ahora (${Math.min(due.length, st.motor.maxVigilarPorPasada)})`}</button>
     <div style={{ marginTop: 10 }}>
       {events.length === 0 ? <div className="small muted">Sin eventos detectados todavía. Los cambios en BORME y prensa (relevos, ceses, ventas, nuevas cuentas) aparecerán aquí y en la ficha de cada empresa.</div> :
@@ -1955,15 +2000,15 @@ function WatchCard({ ctx, eng }) {
 }
 
 function RunsCard({ ctx }) {
-  const { engineData, st } = ctx;
+  const { engineData, plan } = ctx;
   const runs = (engineData.engine && engineData.engine.pasadas) || [];
-  const segName = Object.fromEntries((st.motor.segmentos || []).map(s => [s.id, (s.sectorNombre || 'Cualquier sector') + ' · ' + (s.provinciaNombre || 'España')]));
+  const segName = Object.fromEntries(plan.map(s => [s.id, s.provinciaNombre + ' · ' + (s.sectorNombre || 'todos los sectores')]));
   const txt = r => r.error ? 'Error: ' + r.error
     : r.tipo === 'cosecha' ? `${segName[r.segmento] || 'Segmento'}: ${r.encontradas} encontradas, ${r.nuevas} nuevas${r.masEvidencia ? ', ' + r.masEvidencia + ' con más evidencia' : ''}${r.fuentesNuevas ? ', ' + r.fuentesNuevas + ' fuentes nuevas' : ''}`
     : r.tipo === 'verificacion' ? `${r.verificadas} verificadas, ${r.aptas} cumplen, ${r.altas} al radar`
     : `${r.revisadas} empresas revisadas, ${r.eventos} eventos nuevos`;
-  return <div className="card"><div className="card-h"><h3>Actividad del motor</h3></div><div className="card-b">
-    {runs.length === 0 ? <div className="small muted">Sin pasadas todavía.</div> : runs.slice(0, 12).map((r, i) => <div key={i} className="row small" style={{ padding: '5px 0', borderBottom: '1px solid var(--line)' }}>
+  return <div className="card"><div className="card-h"><h3>Actividad reciente</h3></div><div className="card-b">
+    {runs.length === 0 ? <div className="small muted">Sin actividad todavía.</div> : runs.slice(0, 8).map((r, i) => <div key={i} className="row small" style={{ padding: '5px 0', borderBottom: '1px solid var(--line)' }}>
       <span className="xs muted" style={{ width: 92 }}>{fmtDate(r.at)}</span><span className="tag">{{ cosecha: 'Cosecha', verificacion: 'Verificación', vigilancia: 'Vigilancia' }[r.tipo]}</span><span style={{ flex: 1 }}>{txt(r)}</span>
     </div>)}
   </div></div>;
@@ -1986,7 +2031,7 @@ function SourceFamiliesCard({ ctx }) {
       </label>)}
     </div>
     <h4 style={{ margin: '18px 0 6px' }}>Fuentes descubiertas por el motor ({found.length})</h4>
-    <div className="xs muted" style={{ marginBottom: 6 }}>Directorios de socios, listados de premiados, rankings provinciales… que el motor encontró. Se vuelven a consultar en cada pasada del segmento; desactiva las que no aporten.</div>
+    <div className="xs muted" style={{ marginBottom: 6 }}>Directorios de socios, listados de premiados, rankings provinciales… que el motor encontró. Se vuelven a consultar cuando el motor repite esa búsqueda; desactiva las que no aporten.</div>
     {found.length === 0 ? <div className="small muted">Ninguna todavía.</div> : <table className="table"><tbody>{found.slice().reverse().slice(0, 80).map(f => <tr key={f.url} style={{ opacity: f.activa === false ? .5 : 1 }}>
       <td><b className="small">{f.nombre}</b><div className="xs muted">{f.descripcion}</div></td>
       <td className="small">{(SRC.FAMILY[f.tipo] || { label: 'Otra' }).label}</td>

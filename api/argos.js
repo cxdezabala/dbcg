@@ -10,6 +10,7 @@
 //   POST {action:'save-enrollments', enrollments[]} · {action:'delete-enrollments', ids[]}
 //   POST {action:'suppress', email}
 //   POST {action:'research', company}            investigación IA con fuentes
+//   POST {action:'engine-step'}                   motor: siguiente paso del plan automático
 //   POST {action:'engine-harvest', segmentId}     motor: buscar candidatas de un segmento
 //   POST {action:'engine-verify', ids?}           motor: verificar cifras y clasificar
 //   POST {action:'engine-watch', ids?}            motor: vigilar BORME/prensa
@@ -116,6 +117,11 @@ async function handlePost(req, res) {
         const r = await ai.research(body.company);
         await store.appendLog({ tipo: 'investigacion', companyId: body.company.id, empresa: body.company.name });
         return res.status(200).json({ research: r });
+      }
+      case 'engine-step': {
+        if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada');
+        if (!store.available()) return bad(res, 503, 'El motor necesita Vercel KV');
+        return res.status(200).json(await engine.step());
       }
       case 'engine-harvest': {
         if (!ai.configured()) return bad(res, 503, 'ANTHROPIC_API_KEY no configurada');

@@ -10,6 +10,13 @@ const store = require('./argos-store');
 const ai = require('./argos-ai');
 const SRC = require('../../argos/sources.js');
 const SCORING = require('../../argos/scoring.js');
+const CATALOG = require('../../argos/catalog.js');
+const DIRCE = require('../../argos/data/dirce.json');
+const GEO = require('../../argos/data/provinces.json');
+
+// Plan automático: todas las provincias por tamaño de mercado (INE) y,
+// en las mayores, cada sector. Ver SRC.autoPlan.
+const planFor = motor => SRC.autoPlan(DIRCE, GEO.provinces, CATALOG.SECTORS, motor);
 
 const now = () => new Date().toISOString();
 const hash = s => crypto.createHash('sha1').update(s).digest('hex').slice(0, 12);
@@ -36,7 +43,7 @@ function recordRun(engine, run) {
 // --- 1. Cosecha ---------------------------------------------------------------
 async function harvestSegment(segId) {
   const { motor, config, engine } = await context();
-  const seg = motor.segmentos.find(s => s.id === segId);
+  const seg = planFor(motor).find(s => s.id === segId);
   if (!seg) throw new Error('Segmento no encontrado');
   const [companies, candidates] = await Promise.all([store.listCompanies(), store.listCandidates()]);
   const idx = SRC.buildIndex([companies]);
@@ -208,20 +215,35 @@ async function watchCompanies(ids, { deadline } = {}) {
 // cosechar un segmento vencido, y vigilar empresas si queda margen.
 const STEP_MS = 140000; // margen para una llamada de investigación con herramientas web
 
-async function runScheduled(deadline) {
+// Un paso del motor: verificar candidatas pendientes o, si no hay, cosechar
+// la siguiente búsqueda del plan. Devuelve qué hizo (o nada si está al día).
+async function step() {
   const { motor, engine } = await context();
+  const pending = (await store.listCandidates()).filter(k => k.estado === 'pendiente');
+  if (pending.length) return { tipo: 'verificacion', ...(await verifyPending()) };
+  const due = SRC.dueSegments(planFor(motor), engine);
+  if (due.length) {
+    const u = due[0];
+    const r = await harvestSegment(u.id).catch(e => ({ error: e.message }));
+    return { tipo: 'cosecha', segmento: u.id, provincia: u.provinciaNombre, sector: u.sectorNombre, ...r };
+  }
+  return { tipo: 'al_dia' };
+}
+
+// Cron: tantos pasos como quepan en el tiempo de la función, y vigilancia
+// de empresas del radar con el margen que quede.
+async function runScheduled(deadline) {
+  const { motor } = await context();
   if (!motor.activo) return { activo: false };
   const done = [];
   const left = () => deadline - Date.now();
-  const pending = (await store.listCandidates()).filter(k => k.estado === 'pendiente');
-  if (pending.length && left() > STEP_MS) {
-    done.push({ verificacion: await verifyPending() });
-  } else {
-    const due = SRC.dueSegments(motor, engine);
-    if (due.length && left() > STEP_MS) done.push({ cosecha: due[0].id, ...(await harvestSegment(due[0].id).catch(e => ({ error: e.message }))) });
+  while (left() > STEP_MS) {
+    const r = await step();
+    done.push(r);
+    if (r.tipo === 'al_dia' || r.error) break;
   }
   if (left() > STEP_MS) done.push({ vigilancia: await watchCompanies(null, { deadline: deadline - STEP_MS }) });
   return { activo: true, done };
 }
 
-module.exports = { harvestSegment, verifyPending, watchCompanies, runScheduled, applyWatch };
+module.exports = { harvestSegment, verifyPending, watchCompanies, runScheduled, step, applyWatch, planFor };

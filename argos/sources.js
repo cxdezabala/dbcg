@@ -4,7 +4,10 @@
 // navegador, module.exports en Node (lo usan api/_lib/argos-engine.js y los tests).
 //
 // Cómo trabaja el motor (ver ARGOS.md, «Motor de búsqueda»):
-//   1. Segmentos vigilados (sector × provincia) definidos por DBCG.
+//   1. Plan automático (autoPlan): el motor recorre España solo, provincia a
+//      provincia por tamaño del universo del INE (empresas de 10 a 49
+//      asalariados); primero cada provincia completa y después provincia ×
+//      sector en las provincias con más mercado. Nadie tiene que definir zonas.
 //   2. Cosecha: para cada segmento, la IA busca en las familias de fuentes
 //      activas (asociaciones y sus publicaciones, cámaras, empresa familiar,
 //      premios, rankings con datos del Registro Mercantil, BORME, bolsas de
@@ -166,7 +169,9 @@
     activo: true,                  // el cron diario ejecuta el motor
     autoAlta: true,                // las candidatas «aptas» entran solas al radar
     fuentes: (function () { var o = {}; FAMILIES.forEach(function (f) { o[f.id] = f.defecto; }); return o; })(),
-    segmentos: [],                 // [{id, sector, provincia, frecuenciaDias, activo}]
+    segmentos: [],                 // segmentos adicionales a mano (opcional; el plan es automático)
+    repetirDias: 120,              // volver a recorrer cada búsqueda del plan
+    minUniversoSector: 1000,       // provincias con al menos este universo se recorren también por sector
     vigilanciaDias: 30,            // revisar BORME y prensa de cada empresa del radar
     reinvestigarDias: 180,         // investigación completa de nuevo
     maxVerificarPorPasada: 6,
@@ -271,10 +276,44 @@
   // --- Calendario ------------------------------------------------------------
   var DAY = 86400000;
   function daysSince(iso, now) { return iso ? ((now || Date.now()) - new Date(iso).getTime()) / DAY : Infinity; }
-  // Segmentos activos cuyo plazo venció, más antiguos primero.
-  function dueSegments(motor, estado, now) {
+  // Plan automático de búsqueda. provinces: [{id,name,ccaa}] del mapa;
+  // dirce: argos/data/dirce.json; sectors: ArgosCatalog.SECTORS.
+  function universoDe(dirce, id) {
+    var d = dirce && dirce.provincias && dirce.provincias[id];
+    return d ? d.e10_19 + d.e20_49 : 0;
+  }
+  function autoPlan(dirce, provinces, sectors, motor) {
+    if (!dirce || !provinces) return [];
+    var m = motor || DEFAULT_MOTOR;
+    var rep = Number(m.repetirDias) || 120, minU = Number(m.minUniversoSector) || 1000;
+    var provs = provinces.map(function (p) { return { p: p, u: universoDe(dirce, p.id) }; })
+      .filter(function (x) { return x.u > 0; }).sort(function (a, b) { return b.u - a.u; });
+    var base = function (x) { return { provinciaId: x.p.id, provinciaNombre: x.p.name, ccaa: x.p.ccaa, universo: x.u, frecuenciaDias: rep, activo: true }; };
+    var units = provs.map(function (x) { return Object.assign(base(x), { id: 'auto-' + x.p.id + '-todos', sectorId: '', sectorNombre: '', fase: 1 }); });
+    provs.filter(function (x) { return x.u >= minU; }).forEach(function (x) {
+      (sectors || []).forEach(function (sc) { units.push(Object.assign(base(x), { id: 'auto-' + x.p.id + '-' + sc.id, sectorId: sc.id, sectorNombre: sc.label, fase: 2 })); });
+    });
+    return units.concat((m.segmentos || []).filter(function (s) { return s.activo !== false; }));
+  }
+  // Progreso del plan por provincia: búsquedas hechas / totales.
+  function planProgress(plan, estado) {
     var st = (estado && estado.segmentos) || {};
-    return (motor.segmentos || []).filter(function (s) {
+    var out = { total: plan.length, hechas: 0, porProvincia: {} };
+    plan.forEach(function (u) {
+      var done = !!(st[u.id] && st[u.id].ultima && !st[u.id].error);
+      if (done) out.hechas++;
+      var p = out.porProvincia[u.provinciaId] || (out.porProvincia[u.provinciaId] = { total: 0, hechas: 0, ultima: null, nuevas: 0 });
+      p.total++; if (done) { p.hechas++; p.nuevas += st[u.id].nuevas || 0; if (!p.ultima || st[u.id].ultima > p.ultima) p.ultima = st[u.id].ultima; }
+    });
+    return out;
+  }
+  // Búsquedas cuyo plazo venció: las nunca hechas en el orden del plan
+  // (mayor mercado primero) y después las más antiguas. Acepta el plan o,
+  // por compatibilidad, un objeto motor con `segmentos`.
+  function dueSegments(planOrMotor, estado, now) {
+    var st = (estado && estado.segmentos) || {};
+    var list = Array.isArray(planOrMotor) ? planOrMotor : (planOrMotor.segmentos || []);
+    return list.filter(function (s) {
       if (s.activo === false) return false;
       var e = st[s.id] || {};
       return daysSince(e.ultima, now) >= (Number(s.frecuenciaDias) || 30);
@@ -336,6 +375,6 @@
     FAMILIES: FAMILIES, FAMILY: FAMILY, CONTEXT_SOURCES: CONTEXT_SOURCES, DEFAULT_MOTOR: DEFAULT_MOTOR, CAND_LABELS: CAND_LABELS,
     mergeMotor: mergeMotor, normName: normName, normCif: normCif, validCifShape: validCifShape, keyOf: keyOf, idFor: idFor,
     buildIndex: buildIndex, isKnown: isKnown, harvestPlan: harvestPlan, fillQuery: fillQuery, classify: classify,
-    dueSegments: dueSegments, dueForWatch: dueForWatch, mergeCompany: mergeCompany, candidateToCompany: candidateToCompany, daysSince: daysSince
+    dueSegments: dueSegments, autoPlan: autoPlan, planProgress: planProgress, universoDe: universoDe, dueForWatch: dueForWatch, mergeCompany: mergeCompany, candidateToCompany: candidateToCompany, daysSince: daysSince
   };
 });
