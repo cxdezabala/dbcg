@@ -165,6 +165,10 @@ Argos usa la misma sesión que Telos Advisor (`TELOS_SESSION_SECRET`, usuarios d
 
 `vercel.json` añade la ruta `/argos`, su CSP, el cron y `maxDuration: 300` para `api/argos.js` (una investigación tarda 1-3 minutos). Sin servidor, Argos funciona en el navegador (datos en `localStorage`): importación CSV, alta manual, scoring, sucesión, plantillas, secuencias con «Abrir en correo» y pipeline.
 
+### Dirección y acceso
+
+Argos vive en **www.dbcg.es/argos**, como sub-página del sitio (igual que `/kairos`, `/telos` y `/telos/advisor`). Es una herramienta interna: pide el mismo usuario y contraseña que el Telos Advisor (`/api/telos-session`), no aparece en el menú público ni en `sitemap.xml` y se sirve con `noindex`. El nombre «DBCG» de la barra lateral y la pantalla de acceso llevan de vuelta a la web. Sin servidor (vista previa o archivo local) funciona en modo local con los datos del navegador.
+
 ### Lista de despliegue
 
 1. **Vista previa.** Cada push a la rama genera una vista previa en Vercel; comprobar que el último despliegue está en verde (estado «Vercel» del commit en GitHub).

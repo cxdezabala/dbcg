@@ -58,6 +58,13 @@ input[type=range]{width:100%}
 .brand{padding:0 10px 22px}
 .brand b{display:block;font-size:20px;font-weight:800;letter-spacing:-.02em}
 .brand span{font-size:13px;color:var(--muted)}
+.brand a.home{color:inherit;text-decoration:none;border-bottom:1px solid var(--line)}
+.brand a.home:hover{color:var(--accent-ink);border-color:currentColor}
+.gate{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg-2, var(--bg))}
+.gate-card{width:100%;max-width:400px;border-top:2px solid var(--text);padding-top:28px;display:flex;flex-direction:column}
+.gate-card h1{font-size:34px;letter-spacing:-.03em;margin:18px 0 6px}
+.gate-card p{color:var(--muted);margin:0 0 22px;line-height:1.55}
+.gate-home{font-weight:800;letter-spacing:-.01em;color:var(--text);text-decoration:none;align-self:flex-start}
 .nav-g{font-size:12.5px;color:var(--faint);padding:16px 10px 6px}
 .nav{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:var(--r);color:var(--muted);background:none;border:0;text-align:left;font-size:14px;font-weight:500;width:100%;position:relative}
 .nav:hover{color:var(--text);background:light-dark(rgb(0 0 0/.04),rgb(255 255 255/.05))}
@@ -432,7 +439,7 @@ function App() {
   const refreshServer = useCallback(async () => {
     try {
       const s = await api('?action=status');
-      setServer({ ...s, checked: true });
+      setServer({ ...s, checked: true, reachable: true });
       if (s.authed) {
         const d = await api('?action=data');
         update(prev => {
@@ -542,15 +549,20 @@ function App() {
     ajustes: ['Ajustes', 'Criterios, fuentes y conexión']
   };
 
-  if (!geo) return <div className="empty" style={{ paddingTop: 120 }}><span className="spin" /> Cargando Argos…</div>;
+  if (!geo || !server.checked) return <div className="empty" style={{ paddingTop: 120 }}><span className="spin" /> Cargando Argos…</div>;
+  // En www.dbcg.es/argos el servidor responde: es una herramienta interna de
+  // DBCG y exige la sesión del Advisor. Sin servidor (vista previa o archivo
+  // local) funciona en modo local con los datos de este navegador.
+  if (server.reachable && !server.authed) return <LoginGate onDone={refreshServer} />;
+  const signOut = async () => { await fetch('/api/telos-session', { method: 'DELETE', credentials: 'same-origin' }).catch(() => {}); setServer({ authed: false, connectors: null, checked: true, reachable: true }); };
   return (
     <div className="app">
       <aside className="side">
-        <div className="brand"><b>Argos</b><span>Radar de PyMEs · DBCG</span></div>
+        <div className="brand"><b>Argos</b><span>Radar de PyMEs · <a href="index.html" className="home">DBCG</a></span></div>
         <div style={{ height: 8 }} />
         {NAV.map(navBtn)}
         <div className="side-foot">
-          {server.authed ? <><span className="dot on" />Conectado<div className="xs muted" style={{ overflowWrap: 'anywhere' }}>{server.email}</div></> : <><span className="dot" />Modo local · <a href="#" onClick={e => { e.preventDefault(); setView('ajustes:datos'); }}>Conectar</a></>}
+          {server.authed ? <><span className="dot on" />Conectado<div className="xs muted" style={{ overflowWrap: 'anywhere' }}>{server.email}</div>{server.reachable && <a href="#" className="xs" onClick={e => { e.preventDefault(); signOut(); }}>Cerrar sesión</a>}</> : <><span className="dot" />Modo local · <a href="#" onClick={e => { e.preventDefault(); setView('ajustes:datos'); }}>Conectar</a></>}
           <div style={{ marginTop: 6 }}>{fmtN(st.companies.length)} empresas en el radar</div>
         </div>
       </aside>
@@ -579,6 +591,36 @@ function App() {
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
+}
+
+// ---------- Acceso ----------
+function LoginGate({ onDone }) {
+  const [email, setEmail] = useState(''); const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const submit = async e => {
+    e.preventDefault(); if (busy) return;
+    setBusy(true); setErr('');
+    try {
+      const r = await fetch('/api/telos-session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: pw }), credentials: 'same-origin' });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Credenciales no válidas');
+      setPw(''); await onDone();
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  return <div className="gate">
+    <form className="gate-card" onSubmit={submit}>
+      <a href="index.html" className="gate-home">DBCG</a>
+      <h1>Argos</h1>
+      <p>Radar de PyMEs. Herramienta interna de DBCG: entra con tu usuario del Advisor.</p>
+      <label className="lbl" htmlFor="g-email">Email</label>
+      <input id="g-email" className="input" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} />
+      <label className="lbl" htmlFor="g-pw" style={{ marginTop: 12 }}>Contraseña</label>
+      <input id="g-pw" className="input" type="password" autoComplete="current-password" required value={pw} onChange={e => setPw(e.target.value)} />
+      {err && <div className="small" role="alert" style={{ color: 'var(--accent-ink)', marginTop: 10 }}>{err}</div>}
+      <button className="btn btn-p" style={{ width: '100%', marginTop: 18 }} disabled={busy}>{busy ? <span className="spin" /> : 'Entrar'}</button>
+      <div className="xs muted" style={{ marginTop: 14 }}><a href="index.html">Volver a dbcg.es</a></div>
+    </form>
+  </div>;
 }
 
 // ---------- Filtros ----------
