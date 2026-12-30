@@ -75,3 +75,116 @@ Actualizar cuando el INE publique un nuevo DIRCE (una vez al año): `npm run arg
 **Plan automático (sin configurar zonas).** El motor ya no necesita que nadie defina segmentos. `SRC.autoPlan` construye el plan con el universo del INE: primero una búsqueda por cada una de las 52 provincias, de la que tiene más empresas de 10 a 49 asalariados a la que menos (Madrid, Barcelona, Valencia, Alicante, Sevilla…), y después una búsqueda por sector en las provincias con al menos `minUniversoSector` (1.000) empresas: 448 búsquedas en total. Cada búsqueda se repite cada `repetirDias` (120). En cada paso (`engine.step`, acción `engine-step`) verifica primero las candidatas pendientes y, si no hay, cosecha la siguiente búsqueda vencida. Lo que cumple los criterios entra en Prioridades ya puntuado. El cron diario hace los pasos que caben en 270 s (1-2); desde la pantalla Motor se puede encadenar búsquedas mientras la pestaña esté abierta. Los segmentos manuales siguen admitidos en `motor.segmentos`, pero la interfaz ya no los pide.
 
 **Navegación.** Seis secciones: Prioridades (vista inicial), Mapa, Motor, Contacto (tareas, decisores, secuencias, mensajes), Pipeline y Ajustes (criterios y scoring, motor y fuentes, datos y conexión).
+
+El motor busca empresas reales en fuentes públicas, comprueba sus cifras y vigila los cambios de las que ya están en el radar. Código: `argos/sources.js` (catálogo y lógica pura, con tests), `api/_lib/argos-engine.js` (orquestación sobre KV) y `harvest` / `verify` / `monitor` en `api/_lib/argos-ai.js` (Claude con búsqueda y lectura web).
+
+```
+ PLAN (INE) ─► COSECHA ──────────────────► VERIFICACIÓN ─────────► CLASIFICACIÓN ──► RADAR ──► VIGILANCIA
+ 52 provincias asociaciones y sus          ventas, empleados,       criterios         (alta     BORME + prensa
+ por mercado, publicaciones, cámaras,     año de constitución,     vigentes:         auto o    desde la última
+ luego sector  empresa familiar, premios,  administrador, con URL   cumple / faltan   manual)   revisión → eventos
+               rankings, transmisión,      (rankings del Registro   datos / fuera               y hechos de sucesión
+               prensa (+ fuentes que el    Mercantil, BORME)
+               motor descubre y reutiliza)
+```
+
+**Familias de fuentes** (activables una a una en *Ajustes › Motor y fuentes*):
+
+| Familia | Ejemplos | Qué aporta |
+|---|---|---|
+| Asociaciones empresariales y sus publicaciones | CEPYME y sus organizaciones territoriales y sectoriales, CEOE territoriales, asociaciones sectoriales, clústeres/AEI | Directorios de socios, juntas directivas (propietarios), memorias, boletines |
+| Cámaras de Comercio | Cámara de Comercio de España, cámaras territoriales, Premios Pyme del Año | Candidatas consolidadas por provincia, programas de relevo |
+| Empresa familiar | Instituto de la Empresa Familiar y asociaciones territoriales, cátedras universitarias | Propiedad familiar, generación al mando, casos de relevo |
+| Premios y listados | CEPYME500, Premios CEPYME, premios de prensa regional; aniversarios (25/50 años) | Candidatas y antigüedad |
+| Rankings con datos del Registro Mercantil | elEconomista Ranking de Empresas, Infoempresa, Expansión | Ventas y empleados por ejercicio: base de la verificación |
+| Registro Mercantil | BORME (boe.es), libreBORME | Constitución, administradores, nombramientos, ceses: hechos de sucesión |
+| Bolsas de transmisión | Reempresa, programas de cámaras y CCAA | Señal directa de venta o relevo |
+| Prensa económica y regional | Entrevistas a fundadores, relevos, ventas, entradas de inversores | Propietarios, edad, señales |
+| Contratación pública y subvenciones (desactivada por defecto) | Plataforma de Contratación del Sector Público, BDNS | Candidatas en sectores que trabajan con la Administración |
+
+Las fuentes de contexto (INE DIRCE, *Retrato de la PYME*, informes de CEPYME sobre relevo generacional) no dan empresas concretas: se listan como referencia para dimensionar el mercado.
+
+**Cómo mejora con el uso:**
+- *Fuentes descubiertas*: en cada cosecha el modelo devuelve las páginas útiles que encontró (p. ej. el directorio de socios de la asociación provincial del sector). Se guardan por segmento y se consultan primero en la siguiente pasada; se pueden desactivar si no aportan.
+- *Más evidencia, no duplicados*: si otra fuente vuelve a mencionar una candidata conocida, se añade como procedencia adicional (una empresa que es socia de la asociación, finalista de un premio y aparece en el ranking provincial sube en la cola de verificación). La deduplicación usa CIF y nombre normalizado (sin forma jurídica ni tildes).
+- *Descartes recordados*: lo descartado no se vuelve a proponer.
+
+**Verificación y clasificación:** cada candidata nueva se contrasta (en lotes de 6) en rankings con datos del Registro Mercantil, BORME y la web corporativa: razón social, CIF, año de constitución, ventas y empleados *con el ejercicio y la URL*, administrador, situación (activa, extinguida, concurso, absorbida) y si pertenece a un grupo. Con los criterios vigentes queda como **cumple criterios**, **faltan datos** (ningún criterio falla pero alguno no consta) o **fuera de criterios**. Si «alta automática» está activa, las que cumplen y no pertenecen a un grupo entran solas al radar con todas sus fuentes; el resto espera revisión.
+
+**Vigilancia:** cada empresa del radar se revisa cada *N* días (30 por defecto): actos de BORME (nombramientos, ceses, cambios de administrador, apoderamientos, ampliaciones, fusiones, disolución, concurso), prensa y publicaciones de asociaciones desde la última revisión, y cuentas nuevas. Cada cambio queda como **evento con fecha y URL** en la ficha. Los hechos nuevos completan la ficha sin borrar lo que ya constaba: un cambio de administrador actualiza el administrador y el año de nombramiento, y la regla de sucesión (§3) se recalcula sola. Las cuentas de un ejercicio posterior actualizan ventas y empleados.
+
+**Actualización automática:** el cron de días laborables (`/api/argos?action=tick`, 8:30 UTC) envía primero los emails vencidos y después ejecuta el motor con el tiempo restante de la función (300 s): verifica candidatas pendientes **o** cosecha el segmento más atrasado, y vigila hasta 2 empresas si queda margen. Todo se puede lanzar también a mano desde la sección. Si el navegador tiene una copia anterior de una empresa, al guardar se conservan los eventos y los hechos más recientes del servidor.
+
+**Coste orientativo:** una cosecha ≈ 12 búsquedas y 8 lecturas web; una verificación de 6 empresas ≈ 16 búsquedas; una vigilancia ≈ 6 búsquedas. Con 5-10 segmentos mensuales y un radar de 200 empresas vigiladas cada 30 días, el cron trabaja todos los días laborables sin saturarse.
+
+### Cómo se define «sin sucesión identificada»
+
+Ningún registro público dice si una empresa tiene sucesor. Argos no se lo pregunta a la IA: la IA sólo recoge **hechos con URL** y una regla transparente (`assessSuccession` en `argos/scoring.js`) los convierte en un riesgo de 0 a 100.
+
+| Puntos | Hecho | Fuente |
+|---|---|---|
+| +30 / +20 / +10 | Edad de la propiedad 65+ / 60-64 / 55-59 | Entrevistas, biografías, LinkedIn (marcada «estimada» si se deduce) |
+| +25 / +15 | Mismo administrador principal desde hace 25+ / 15+ años | BORME (nombramientos) |
+| +10 | Administrador único | BORME / Registro Mercantil |
+| +15 | Ni segunda generación ni DG profesional en la dirección | Web, LinkedIn, BORME |
+| +10 | Ningún nombramiento ni apoderamiento nuevo en 5 años | BORME |
+| +25 | Señal pública de venta o búsqueda de socio/relevo | Prensa, plataformas de compraventa |
+| −35 | Segunda generación con cargo directivo o de consejero | BORME, web, LinkedIn |
+| −25 | DG/CEO profesional no propietario | BORME, web, LinkedIn |
+| −15 / −10 | Administrador nombrado en los últimos 5 años / nombramientos nuevos | BORME |
+| −15 | Protocolo familiar publicado | Prensa, web |
+
+Estados: **sin sucesión identificada** (riesgo ≥ 50 sin evidencia fuerte de relevo), **riesgo moderado** (25-49), **sin señales de riesgo** (< 25), **relevo en curso** (evidencias de relevo ≥ 25), **resuelta** (inversor o venta ya realizada), **datos insuficientes** (menos de dos hechos verificados). Un hecho no verificado no suma ni resta: sólo baja la confianza (alta con 4+ hechos, media con 2-3). Lo que la empresa confirme sustituye a la regla. «Sin sucesión identificada» es una hipótesis para abrir conversación, nunca una afirmación para usar en un mensaje. Los hechos se pueden editar a mano en la ficha (p. ej. tras consultar el BORME).
+
+## 4. Canal de contacto y secuencias
+
+Argos elige el canal por orden de fiabilidad (`contactPlan` en `argos/scoring.js`):
+
+1. **Email del decisor** (verificado o publicado) → 4 emails (D+0 introducción, D+4 aporte de valor, D+9 propuesta según señales, D+16 cierre) + conexión en LinkedIn si hay perfil.
+2. **Sólo LinkedIn** → solicitud de conexión, mensaje si acepta, llamada y email genérico de respaldo.
+3. **Sin decisor fiable** → llamada a centralita con guion para identificar al decisor + email genérico «a la atención de la Dirección General».
+
+El servicio que se propone sale de las señales o de la investigación IA (sin sucesor → sucesión; sin sucesor y propietario 65+ → M&A; márgenes/caja → procesos y crecimiento; baja digitalización → modelo de negocio con IA; resto → diagnóstico). Las plantillas son editables y usan variables `{{nombre}}`, `{{empresa}}`, `{{anios}}`, `{{gancho}}`, `{{servicio}}`, `{{beneficio}}`, `{{firma}}`, `{{baja}}`, etc. Cada email se puede **personalizar con IA** usando sólo hechos verificados de la investigación.
+
+Envío: *Enviar* (Resend, desde el servidor), *Abrir en correo* (mailto, sin servidor) o **automático** con el cron diario (`/api/argos?action=tick`, lunes a viernes 8:30 UTC, un paso por empresa y día; si la secuencia requiere aprobación, sólo envía pasos aprobados). Marcar «Respondió» detiene la secuencia y mueve la empresa a *En conversación*.
+
+## 5. Puesta en marcha (Vercel)
+
+Argos usa la misma sesión que Telos Advisor (`TELOS_SESSION_SECRET`, usuarios de `api/_lib/telos-auth.js`) y el mismo Vercel KV. Variables nuevas:
+
+| Variable | Para qué | Obligatoria |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Motor de búsqueda, investigación y personalización con Claude | Para la IA y el motor |
+| `ARGOS_MODEL` | Modelo (por defecto `claude-opus-5-5`) | No |
+| `HUNTER_API_KEY` | Emails publicados y verificación | Para buscar emails |
+| `APOLLO_API_KEY` | Decisores por dominio | No |
+| `RESEND_API_KEY` (ya existe para Telos) + `ARGOS_FROM` | Envío (`"Nombre <tu@dbcg.es>"`, dominio verificado en Resend) | Para enviar |
+| `ARGOS_REPLY_TO`, `ARGOS_UNSUBSCRIBE_MAILTO` | Respuestas y cabecera `List-Unsubscribe` | Recomendado |
+| `CRON_SECRET` (ya existe) | Protege el cron | Recomendado |
+| Vercel KV (ya existe) | Candidatas, estado del motor, datos compartidos | Para el motor |
+
+`vercel.json` añade la ruta `/argos`, su CSP, el cron y `maxDuration: 300` para `api/argos.js` (una investigación tarda 1-3 minutos). Sin servidor, Argos funciona en el navegador (datos en `localStorage`): importación CSV, alta manual, scoring, sucesión, plantillas, secuencias con «Abrir en correo» y pipeline.
+
+### Lista de despliegue
+
+1. **Vista previa.** Cada push a la rama genera una vista previa en Vercel; comprobar que el último despliegue está en verde (estado «Vercel» del commit en GitHub).
+2. **Variables** en *Vercel › Project › Settings › Environment Variables*, para *Production* (y *Preview* si se quiere probar ahí): como mínimo `ANTHROPIC_API_KEY`; para emails, `HUNTER_API_KEY`; para enviar, `ARGOS_FROM`, `ARGOS_REPLY_TO` y `ARGOS_UNSUBSCRIBE_MAILTO`. `TELOS_SESSION_SECRET`, `RESEND_API_KEY`, `CRON_SECRET` y Vercel KV ya existen por Telos: confirmar que siguen enlazados al proyecto. Tras cambiar variables, volver a desplegar.
+3. **Producción.** Fusionar la rama en `main` (pull request). Los crons de Vercel sólo se ejecutan en el despliegue de producción.
+4. **Comprobación.** Entrar en `/argos` con un usuario de Telos; en *Ajustes › Datos, conexión y envío* deben aparecer Claude y KV conectados. En *Motor*, pulsar «Buscar ahora» una vez (1-3 min) y ver la búsqueda de Madrid en *Actividad reciente* y sus empresas en *Empresas encontradas*.
+5. **Límites del plan Hobby.** 12 funciones (Argos usa una sola, `api/argos.js`; el proyecto está en 12), crons una vez al día y funciones de hasta 300 s. El motor hace 1-2 búsquedas por día con el cron; para avanzar más rápido, la casilla «Seguir buscando mientras esta pestaña esté abierta» o un plan Pro con cron horario (cambiar `schedule` a `30 * * * 1-5`).
+
+**Coste orientativo de IA:** cada investigación hace hasta 10 búsquedas y 8 lecturas web más dos llamadas al modelo; conviene investigar sólo Tier A/B. La API reintenta en otro modelo si el principal declina una petición (`fallbacks: "default"`).
+
+## 6. Cumplimiento (RGPD · LSSI) — revisar con asesor legal
+
+- **LSSI art. 21**: los emails comerciales no solicitados requieren consentimiento previo, también a direcciones corporativas. Por eso Argos prioriza LinkedIn y teléfono para el primer contacto en frío, añade siempre una línea de baja, respeta una lista de exclusión (se comprueba en el servidor antes de cada envío) y exige aprobación humana por defecto.
+- **RGPD**: datos de decisores tratados por interés legítimo B2B, con la fuente registrada por cada dato; informar del origen en el primer contacto (art. 14) y atender acceso y supresión.
+- **Teléfono**: consultar la Lista Robinson antes de llamar a móviles personales.
+- **LinkedIn**: sin automatizar; Argos prepara el texto y abre el perfil.
+
+## 7. Siguientes pasos sugeridos
+
+1. Configurar `ANTHROPIC_API_KEY` (y `HUNTER_API_KEY`), desplegar y lanzar el motor desde *Motor › Buscar ahora*; revisar a mano las empresas de las primeras provincias (Madrid, Barcelona, Valencia) para afinar fuentes y criterios.
+2. Investigar a fondo los Tier A; dejar que la vigilancia mantenga el radar al día.
+3. Ajustar plantillas y peso de señales tras las primeras 30-50 interacciones (tasa de respuesta por canal y servicio).
+4. Posibles ampliaciones: lectura directa de los sumarios diarios del BORME (API de datos abiertos del BOE) para detectar cambios de administrador sin coste de búsqueda, ubicación de cada empresa por municipio en el mapa (requiere un nomenclátor con coordenadas, p. ej. del CNIG), universo por sector y comunidad autónoma (INE, tabla 82308), integración con calendario para agendar reuniones, y métricas de conversión por plantilla.
