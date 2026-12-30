@@ -292,6 +292,10 @@ const YEAR = new Date().getFullYear();
 
 // ---------- utilidades ----------
 const fmtM = v => v == null ? '—' : (v / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + ' M€';
+// Enlace corto a la web de una empresa (sin protocolo ni barra final).
+const webHref = w => !w ? '' : /^https?:\/\//i.test(w) ? w : 'https://' + w;
+const webLabel = w => String(w || '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '');
+const WebLink = ({ w }) => w ? <a className="xs" href={webHref(w)} target="_blank" rel="noopener" onClick={e => e.stopPropagation()}>{webLabel(w)}</a> : null;
 const fmtN = v => v == null ? '—' : Number(v).toLocaleString('es-ES');
 const fmtP = (v, d = 1) => v == null || isNaN(v) ? '—' : Number(v).toLocaleString('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d }) + ' %';
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
@@ -976,7 +980,7 @@ function RankingView({ ctx }) {
                   <td onClick={e => e.stopPropagation()}><input type="checkbox" checked={selIds.includes(c.id)} onChange={e => setSelIds(e.target.checked ? [...selIds, c.id] : selIds.filter(x => x !== c.id))} /></td>
                   <td className="num"><b>{c.sc.score.toFixed(1)}</b></td>
                   <td><span className={'tier tier-' + (c.sc.tier || 'x')}>{c.sc.tier || '–'}</span></td>
-                  <td style={{ maxWidth: 240 }}><b>{c.name}</b>{c.verificar && <span className="tag warn" style={{ marginLeft: 6 }}>por verificar</span>}</td>
+                  <td style={{ maxWidth: 240 }}><b>{c.name}</b>{c.verificar && <span className="tag warn" style={{ marginLeft: 6 }}>por verificar</span>}{c.web && <div><WebLink w={c.web} /></div>}</td>
                   <td className="small">{c.sectorNombre}</td><td className="small">{c.provinciaNombre}</td>
                   <td className="num">{fmtM(c.ventas)}</td><td className="num">{c.empleados ?? '—'}</td><td className="num">{c.antiguedad ?? '—'}</td>
                   <td><SignalTags c={c} /></td>
@@ -1131,7 +1135,7 @@ function DrawerSummary({ ctx, c }) {
     <SuccessionCard ctx={ctx} c={c} />
     <EventsCard ctx={ctx} c={c} />
     <div className="card"><div className="card-h"><h3>Contacto y web</h3></div><div className="card-b small" style={{ lineHeight: 1.8 }}>
-      <div>Web: {c.web ? <a href={c.web} target="_blank" rel="noopener">{c.web}</a> : '—'}</div>
+      <div>Web: {c.web ? <WebLink w={c.web} /> : '—'}</div>
       <div>Teléfono: <b>{c.telefono || '—'}</b> · Email genérico: <b>{c.emailGenerico || '—'}</b></div>
       <div>Canal recomendado: <b>{c.plan.label}</b> (confianza {c.plan.confianza})</div>
     </div></div>
@@ -2014,7 +2018,7 @@ function CandidatesCard({ ctx, eng }) {
       <table className="table" style={{ marginTop: 10 }}><thead><tr><th style={{ width: 24 }}><input type="checkbox" checked={ids.length === rows.length} onChange={e => setSel(e.target.checked ? rows.map(r => r.id) : [])} /></th><th>Empresa</th><th>Procedencia</th><th className="num">Ventas</th><th className="num">Empl.</th><th className="num">Fund.</th></tr></thead><tbody>
         {rows.slice(0, 200).map(k => <tr key={k.id}>
           <td><input type="checkbox" checked={sel.includes(k.id)} onChange={() => toggle(k.id)} /></td>
-          <td><b>{k.razonSocial || k.nombre}</b>{k.cif && <span className="xs muted"> · {k.cif}</span>}<div className="xs muted">{[k.actividad, k.municipio, k.provincia].filter(Boolean).join(' · ')}</div><div className="xs muted">{segName[k.segmento] || ''}{k.administrador ? ' · Adm.: ' + k.administrador : ''}</div>{k.motivo && <div className="xs" style={{ color: 'var(--warn)' }}>{k.motivo}</div>}</td>
+          <td><b>{k.razonSocial || k.nombre}</b>{k.cif && <span className="xs muted"> · {k.cif}</span>}{k.web && <div><WebLink w={k.web} /></div>}<div className="xs muted">{[k.actividad, k.municipio, k.provincia].filter(Boolean).join(' · ')}</div><div className="xs muted">{segName[k.segmento] || ''}{k.administrador ? ' · Adm.: ' + k.administrador : ''}</div>{k.motivo && <div className="xs" style={{ color: 'var(--warn)' }}>{k.motivo}</div>}</td>
           <td className="small" style={{ maxWidth: 320 }}>{(k.origenes || []).map((o, i) => <div key={i} className="src"><span className="tag" style={{ marginRight: 4 }}>{(SRC.FAMILY[o.tipo] || { label: 'Otra' }).label.split(' ')[0]}</span>{o.contexto || o.fuente} {o.url && <a href={o.url} target="_blank" rel="noopener">↗</a>}</div>)}</td>
           <Crit k={k} f="ventas" v={k.ventas} fmt={v => fmtM(v) + (k.ventasAnio ? ' (' + k.ventasAnio + ')' : '')} />
           <Crit k={k} f="empleados" v={k.empleados} fmt={v => v} />
