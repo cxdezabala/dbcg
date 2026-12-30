@@ -22,7 +22,7 @@ Plataforma para **explorar** el mercado español de PyMEs consolidadas, **invest
 
 | Sección | Qué resuelve |
 |---|---|
-| **Atlas de mercado** | Mapa por provincia con dos capas: **Mercado (INE)**, el universo oficial de empresas de 10 a 49 asalariados (DIRCE), visible aunque el radar esté vacío; y **Mi radar** (nº empresas, Tier A, score medio, ventas, sin sucesión). Ficha de provincia con «Buscar empresas aquí», que crea el segmento en el motor. Cobertura del radar frente al universo, filtros y tabla provincial. |
+| **Atlas de mercado** | Mapa por provincia con dos capas: **Mercado (INE)**, el universo oficial de empresas de 20 a 49 asalariados (DIRCE), visible aunque el radar esté vacío; y **Mi radar** (nº empresas, Tier A, score medio, ventas, sin sucesión). Recuadro de la zona con las empresas de la base que cumplen, investigadas y en cola. Cobertura del radar frente al universo, filtros y tabla provincial. |
 | **Priorización** | Tabla ordenable con score, tier, señales y canal; selección múltiple → iniciar secuencias; exportar CSV. |
 | **Ficha de empresa** | Resumen y desglose del scoring, propiedad y sucesión, debilidades, fuentes; decisores (buscar, verificar, añadir); investigación IA; secuencia paso a paso; notas. |
 | **Decisores y contacto** | Clasificación de todo el universo por canal disponible: email del decisor › LinkedIn › teléfono + email genérico › sin contacto. |
@@ -34,24 +34,34 @@ Plataforma para **explorar** el mercado español de PyMEs consolidadas, **invest
 
 ## 2. Criterios y scoring (valores por defecto)
 
-**Selección (filtro duro):** antigüedad ≥ 20 años · 7,5 M€ < ventas < 20 M€ · 12 ≤ empleados ≤ 50.
+**Selección (filtro duro):** 20 ≤ empleados ≤ 49 · 7,5 M€ < ventas < 20 M€ · antigüedad ≥ 20 años. Si el año de fundación aún no consta (frecuente en listados), la empresa entra como «antigüedad por verificar» y la investigación lo completa; si resulta menor de 20 años, sale de la selección. Se puede desactivar en *Criterios*.
 
-**Scoring (0-100)**, lineal dentro de cada rango:
+**Scoring (0-100)** — versión 2 de la configuración (`CONFIG_VERSION`); las configuraciones guardadas con el modelo anterior se sustituyen al cargar:
 
-| Criterio | Peso | Puntos en el mínimo | Puntos en el tope |
-|---|---|---|---|
-| Ventas | 35 % | 15 (al superar 7,5 M€) | 35 (cerca de 20 M€) |
-| Trayectoria | 20 % | 0 (20 años) | 20 (50+ años, configurable) |
-| Empleados | 45 % | 0 (12) | 45 (50) |
-| Señales (opcional) | 0 % | sin sucesión identificada (§3), propietario 60+, familiar, noticia relevante | |
+| Criterio | Peso | Cómo puntúa |
+|---|---|---|
+| Empleados | 25 % | Lineal de 0 (20 empleados) a 25 (49) |
+| Ventas | 35 % | 15 al superar 7,5 M€, hasta 35 cerca de 20 M€ |
+| Información pública | 40 % | Sucesión sin resolver (40 de 100; la mitad con riesgo moderado), señal de venta, relevo o búsqueda de socio (20), retos de transformación (20) y cambios recientes en BORME, prensa o vigilancia (20) |
+| Antigüedad | 0 % | Requisito, no puntúa |
 
-El total se normaliza sobre la suma de pesos, así que nunca supera 100. Tiers: A ≥ 70, B ≥ 50, C < 50. Todo es editable en *Criterios y scoring*; los puntos en el mínimo de trayectoria y empleados (0) y el tope de trayectoria (50 años) son supuestos iniciales: ajústalos a tu criterio.
+La información pública la aporta la investigación automática: hasta entonces una empresa puntúa sólo por empleados y ventas (máximo 60, Tier B). Tiers: A ≥ 70, B ≥ 50, C < 50. Todo es editable en *Ajustes › Criterios*.
+
+### Base de empresas importada
+
+El universo de trabajo es una base con nombre de empresa, CIF, web, ventas y empleados: *Ajustes › Datos › Importar base de empresas* acepta `.xlsx` y `.csv` (lector propio, `argos/xlsx.js`, sin dependencias) y reconoce las columnas de CEPYME 500 y nombres habituales de SABI, eInforma, Axesor o Camerdata (`SRC.importRows`). Del listado CEPYME aprovecha también la provincia pegada al sector, descarta webs que no son dominios y extrae el año de fundación de la descripción («fundada en 1972», «más de 45 años de…»). Por defecto importa sólo las empresas que cumplen los criterios; se deduplica por CIF y lo ya investigado prevalece sobre el listado. Los datos se guardan en Vercel KV (privado), no en el repositorio, que es público.
+
+Las cifras del INE del mapa son recuentos estadísticos: el INE no publica nombres de empresas.
+
+### Investigación automática
+
+Las empresas importadas que cumplen los criterios entran en el pipeline («Identificada») y el motor las investiga una a una, de mayor a menor score (`SRC.dueForResearch`, `engine.enrichCompanies`): web, decisores, propiedad y sucesión, retos y noticias, con URL. Al terminar pasan a «Investigada» y su score incluye la información pública. Lo hace el cron de cada día laborable y, mientras Argos está abierto con sesión, el navegador encadena pasos (`engine-step`). Tope diario `motor.maxInvestigarDia` (15) para controlar el coste; cada empresa se vuelve a investigar a los `reinvestigarDias` (180). Explorar muestra, para la zona filtrada, cuántas cumplen, cuántas están investigadas y cuántas esperan, con un botón para investigar ya las 3 siguientes (`engine-enrich`). Descubrir empresas nuevas buscando en la web es opcional (`motor.cosechaWeb`, desactivado por defecto).
 
 ## 3. De dónde salen los datos (y qué es real)
 
 | Dato | Fuente | Fiabilidad |
 |---|---|---|
-| Universo de empresas con ventas, empleados, CNAE, fecha de constitución | **Importación CSV** de SABI (Bureau van Dijk), eInforma, Axesor, Informa D&B o Iberinform, filtrando INCN 7,5-20 M€, 12-50 empleados y constitución anterior a hace 20 años | Alta (cuentas depositadas en el Registro Mercantil) |
+| Universo de empresas con ventas, empleados, CNAE, fecha de constitución | **Importación Excel/CSV**: CEPYME 500, SABI (Bureau van Dijk), eInforma, Axesor, Informa D&B, Iberinform o Camerdata, filtrando INCN 7,5-20 M€, 20-49 empleados y constitución anterior a hace 20 años | Alta (cuentas depositadas en el Registro Mercantil) |
 | Candidatas por segmento sector × provincia | **Motor de búsqueda** (§3 bis): asociaciones empresariales y sus publicaciones, cámaras, empresa familiar, premios, rankings con datos del Registro Mercantil, BORME, bolsas de transmisión, prensa | Cada candidata lleva la URL donde apareció; las cifras se verifican después, también con URL |
 | Propiedad, administradores, sucesión, debilidades, noticias, teléfono, email genérico | **Investigación IA** (OpenAI con búsqueda web): web corporativa, BORME, prensa, perfiles indexados | Cada dato lleva URL; la IA no completa huecos ni deduce emails |
 | Emails nominales | **Hunter.io**: emails encontrados en webs públicas, con fuentes; verificación SMTP | Alta si «verificado» o «publicado» |
@@ -66,17 +76,17 @@ El total se normaliza sobre la suma de pesos, así que nunca supera 100. Tiers: 
 
 `argos/data/dirce.json` guarda el universo oficial del INE (Explotación estadística del DIRCE, tabla 39374 «Empresas por provincia y estrato de asalariados», y tabla 3953 «Empresas por edad y estrato de asalariados»), con datos a 1 de enero de 2026: 85.011 empresas de 10 a 19 asalariados y 50.503 de 20 a 49 en España, por provincia. A nivel nacional, el 35 % de las empresas con 10 o más asalariados tiene 20 años o más.
 
-Es la capa «Mercado (INE)» del atlas: dice **dónde buscar** (tamaño del universo, peso sobre el tejido empresarial de cada provincia y cobertura del radar), no qué empresas concretas son. El INE publica tramos (10-19, 20-49) y no publica ventas, así que el corte 12-50 empleados y 7,5-20 M€ se aplica empresa a empresa en la verificación del motor.
+Es la capa «Mercado (INE)» del atlas: dice **dónde buscar** (tamaño del universo, peso sobre el tejido empresarial de cada provincia y cobertura del radar), no qué empresas concretas son. El INE publica tramos (10-19, 20-49) y no publica ventas, así que el corte de 7,5-20 M€ se aplica empresa a empresa sobre la base importada. Argos usa sólo el tramo de 20 a 49 asalariados.
 
-**Por sector.** El INE no publica empresas por provincia *y* sector. Lo más cercano es la tabla 82319, «Locales por provincia, actividad principal (divisiones CNAE 2025) y estrato de asalariados», que `dirce.json` guarda agrupada por sector de Argos (`sectores`). Al filtrar un sector, el mapa pasa a contar **locales** (establecimientos) de 10 a 49 asalariados y lo indica en pantalla: una empresa con varias sedes cuenta una vez por sede, y el DIRCE no incluye la agricultura, así que Agroalimentario cubre sólo la industria de alimentación, bebidas y tabaco. El motor usa estos datos para ordenar sus búsquedas por sector: en cada provincia grande, primero los sectores con más locales.
+**Por sector.** El INE no publica empresas por provincia *y* sector. Lo más cercano es la tabla 82319, «Locales por provincia, actividad principal (divisiones CNAE 2025) y estrato de asalariados», que `dirce.json` guarda agrupada por sector de Argos (`sectores`). Al filtrar un sector, el mapa pasa a contar **locales** (establecimientos) de 20 a 49 asalariados y lo indica en pantalla: una empresa con varias sedes cuenta una vez por sede, y el DIRCE no incluye la agricultura, así que Agroalimentario cubre sólo la industria de alimentación, bebidas y tabaco. El motor usa estos datos para ordenar sus búsquedas por sector: en cada provincia grande, primero los sectores con más locales.
 
 Actualizar cuando el INE publique un nuevo DIRCE (una vez al año): `npm run argos:dirce` (consulta la API JSON de `servicios.ine.es`, comprueba que están las 52 provincias y reescribe el fichero; el test `argos/test/dirce.test.mjs` verifica que la suma provincial cuadra con el total nacional).
 
 ## 3 bis. Motor de búsqueda
 
-**Plan automático (sin configurar zonas).** El motor ya no necesita que nadie defina segmentos. `SRC.autoPlan` construye el plan con el universo del INE: primero una búsqueda por cada una de las 52 provincias, de la que tiene más empresas de 10 a 49 asalariados a la que menos (Madrid, Barcelona, Valencia, Alicante, Sevilla…), y después una búsqueda por sector en las provincias con al menos `minUniversoSector` (1.000) empresas: 448 búsquedas en total. Cada búsqueda se repite cada `repetirDias` (120). En cada paso (`engine.step`, acción `engine-step`) verifica primero las candidatas pendientes y, si no hay, cosecha la siguiente búsqueda vencida. Lo que cumple los criterios entra en Prioridades ya puntuado. El cron diario hace los pasos que caben en 270 s (1-2); desde la pantalla Motor se puede encadenar búsquedas mientras la pestaña esté abierta. Los segmentos manuales siguen admitidos en `motor.segmentos`, pero la interfaz ya no los pide.
+**Búsqueda en la web (opcional, `motor.cosechaWeb`).** Desactivada por defecto: el trabajo principal es investigar la base importada. Si se activa, el motor ya no necesita que nadie defina segmentos. `SRC.autoPlan` construye el plan con el universo del INE: primero una búsqueda por cada una de las 52 provincias, de la que tiene más empresas de 20 a 49 asalariados a la que menos (Madrid, Barcelona, Valencia, Alicante, Sevilla…), y después una búsqueda por sector en las provincias con al menos `minUniversoSector` (1.000) empresas: 448 búsquedas en total. Cada búsqueda se repite cada `repetirDias` (120). En cada paso (`engine.step`, acción `engine-step`) verifica primero las candidatas pendientes y, si no hay, cosecha la siguiente búsqueda vencida. Lo que cumple los criterios entra en Prioridades ya puntuado. El cron diario hace los pasos que caben en 270 s (1-2); desde la pantalla Motor se puede encadenar búsquedas mientras la pestaña esté abierta. Los segmentos manuales siguen admitidos en `motor.segmentos`, pero la interfaz ya no los pide.
 
-**Navegación.** Tres secciones. **Explorar**: el mapa y la lista de empresas comparten la selección (comunidad, provincia, sector); «Buscar empresas aquí» lanza el motor en esa zona (`engine-search`), verifica lo encontrado (`engine-verify`, lotes de 6), busca al decisor de las 3 primeras que cumplen (`research`) y muestra el avance paso a paso y cualquier error (falta de clave, KV, sesión). **Pipeline**: las empresas que cumplen entran solas en «Identificada» y, con decisor, en «Investigada»; pestañas de tablero, tareas de hoy, decisores y secuencias. **Ajustes**: criterios y scoring, motor (plan automático y empresas pendientes), fuentes, mensajes y datos/conexión.
+**Navegación.** Tres secciones. **Explorar**: el mapa y la lista de empresas comparten la selección (comunidad, provincia, sector); el recuadro de la zona muestra el estado de la investigación automática y permite adelantar las 3 siguientes; con la búsqueda web activada, también buscar empresas nuevas en esa zona (`engine-search` → `engine-verify` → `research`). **Pipeline**: las empresas que cumplen entran solas en «Identificada» y, con decisor, en «Investigada»; pestañas de tablero, tareas de hoy, decisores y secuencias. **Ajustes**: criterios y scoring, motor (plan automático y empresas pendientes), fuentes, mensajes y datos/conexión.
 
 El motor busca empresas reales en fuentes públicas, comprueba sus cifras y vigila los cambios de las que ya están en el radar. Código: `argos/sources.js` (catálogo y lógica pura, con tests), `api/_lib/argos-engine.js` (orquestación sobre KV) y `harvest` / `verify` / `monitor` en `api/_lib/argos-ai.js` (OpenAI con búsqueda web).
 

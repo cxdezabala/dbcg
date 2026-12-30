@@ -2,17 +2,17 @@
 // Archivo UMD sin dependencias: lo carga argos.html con <script src> (expone
 // window.ArgosScoring) y lo importan los tests de Node (module.exports).
 //
-// Modelo (valores por defecto = criterios definidos por DBCG):
-//   Selección (filtro duro): antigüedad >= 20 años, 7,5M€ < ventas < 20M€,
-//   12 <= empleados <= 50.
-//   Scoring (0-100), lineal dentro del rango de cada criterio:
-//     ventas      35 pts máx · 15 pts al cumplir el mínimo -> 35 pts en el tope
-//     trayectoria 20 pts máx · desde 20 años (puntosMin) hasta el tope (cap)
-//     empleados   45 pts máx · desde 12 (puntosMin) hasta 50
-//   Señales (opcional, peso 0 por defecto): sucesión no resuelta, edad del
-//   propietario, empresa familiar, señales en prensa/BORME.
-//   El total se normaliza a 100 sobre la suma de pesos activos, de modo que
-//   cambiar pesos nunca produce puntuaciones > 100.
+// Modelo (valores por defecto = criterios definidos por DBCG, versión 2):
+//   Selección (filtro duro): 20-49 empleados, 7,5M€ < ventas < 20M€ y al
+//   menos 20 años. Si el año de fundación aún no consta, la empresa entra
+//   como «antigüedad por verificar» (la investigación lo completa).
+//   Scoring (0-100):
+//     empleados    25 pts · lineal de 20 a 49
+//     ventas       35 pts · 15 pts al cumplir el mínimo -> 35 en el tope
+//     información pública 40 pts · sucesión, señales de venta o relevo,
+//                  transformación y cambios recientes (BORME, prensa)
+//   La antigüedad es requisito, no puntúa (peso 0). El total se normaliza
+//   a 100 sobre la suma de pesos activos.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.ArgosScoring = factory();
@@ -21,20 +21,22 @@
 
   var CURRENT_YEAR = new Date().getFullYear();
 
+  var CONFIG_VERSION = 2;
   var DEFAULT_CONFIG = {
-    version: 1,
+    version: CONFIG_VERSION,
     criteria: {
+      empleados: { label: 'Empleados', unit: 'pers.', min: 20, max: 49, peso: 25, puntosMin: 0, direccion: 'asc', minInclusive: true, maxInclusive: true },
       ventas: { label: 'Ventas', unit: '€', min: 7500000, max: 20000000, peso: 35, puntosMin: 15, direccion: 'asc', minInclusive: false, maxInclusive: false },
-      antiguedad: { label: 'Trayectoria', unit: 'años', min: 20, max: null, cap: 50, peso: 20, puntosMin: 0, direccion: 'asc', minInclusive: true },
-      empleados: { label: 'Empleados', unit: 'pers.', min: 12, max: 50, peso: 45, puntosMin: 0, direccion: 'asc', minInclusive: true, maxInclusive: true }
+      antiguedad: { label: 'Antigüedad', unit: 'años', min: 20, max: null, cap: 50, peso: 0, puntosMin: 0, direccion: 'asc', minInclusive: true, permitirDesconocido: true }
     },
     signals: {
-      peso: 0,
+      peso: 40,
+      label: 'Información pública',
       items: {
-        sinSucesor: { label: 'Sin sucesión identificada', puntos: 40 },
-        propietarioSenior: { label: 'Propietario/a con 60+ años', puntos: 25 },
-        familiar: { label: 'Empresa familiar', puntos: 10 },
-        senalPrensa: { label: 'Noticia relevante en prensa (venta, relevo, crisis, expansión)', puntos: 25 }
+        sucesion: { label: 'Sucesión sin resolver', puntos: 40 },
+        senalVenta: { label: 'Señal de venta, relevo o búsqueda de socio', puntos: 20 },
+        transformacion: { label: 'Retos de transformación (procesos, digitalización, modelo)', puntos: 20 },
+        cambios: { label: 'Cambios recientes (BORME, prensa, vigilancia)', puntos: 20 }
       }
     },
     tiers: { A: 70, B: 50 }
@@ -47,6 +49,8 @@
   function mergeConfig(saved) {
     var base = clone(DEFAULT_CONFIG);
     if (!saved || typeof saved !== 'object') return base;
+    // Configuraciones de un modelo anterior: se adopta el nuevo modelo.
+    if ((saved.version || 1) < CONFIG_VERSION) return base;
     (function merge(dst, src) {
       Object.keys(src).forEach(function (k) {
         if (src[k] && typeof src[k] === 'object' && !Array.isArray(src[k]) && dst[k] && typeof dst[k] === 'object') merge(dst[k], src[k]);
@@ -91,16 +95,20 @@
   function signalPoints(company, cfg) {
     var s = company.signals || {};
     var suc = assessSuccession(s).estado;
-    var items = cfg.signals.items;
+    var items = cfg.signals.items || {};
     var pts = 0, max = 0, hits = [];
-    function add(key, on) {
-      max += items[key].puntos;
-      if (on) { pts += items[key].puntos; hits.push(items[key].label); }
+    function add(key, frac) {
+      if (!items[key]) return;
+      var p = Number(items[key].puntos) || 0;
+      max += p;
+      if (frac > 0) { pts += p * frac; hits.push(items[key].label); }
     }
-    add('sinSucesor', suc === 'sin_sucesor');
-    add('propietarioSenior', s.edadPropietario != null && s.edadPropietario >= 60);
-    add('familiar', !!s.familiar);
-    add('senalPrensa', Array.isArray(s.noticias) && s.noticias.length > 0);
+    var cambios = (Array.isArray(s.noticias) && s.noticias.length > 0) || (Number(s.nombramientosUltimos5) || 0) > 0 ||
+      (company.eventos || []).some(function (e) { return e && e.tipo && e.tipo !== 'otro'; });
+    add('sucesion', suc === 'sin_sucesor' ? 1 : suc === 'riesgo_moderado' ? 0.5 : 0);
+    add('senalVenta', s.senalVenta ? 1 : 0);
+    add('transformacion', (Array.isArray(s.debilidades) && s.debilidades.length > 0) || (Array.isArray(s.oportunidades) && s.oportunidades.length > 0) ? 1 : 0);
+    add('cambios', cambios ? 1 : 0);
     return { ratio: max ? pts / max : 0, hits: hits };
   }
 
@@ -108,12 +116,14 @@
   function scoreCompany(company, config, opts) {
     var cfg = config || DEFAULT_CONFIG;
     var year = opts && opts.year;
-    var breakdown = [], fails = [], total = 0, pesoTotal = 0;
+    var breakdown = [], fails = [], pendientes = [], total = 0, pesoTotal = 0;
     Object.keys(cfg.criteria).forEach(function (key) {
       var c = cfg.criteria[key];
       var v = valueOf(key, company, year);
-      var ok = inRange(v, c);
+      var unknown = v == null || isNaN(v);
+      var ok = inRange(v, c) || (unknown && !!c.permitirDesconocido);
       if (!ok) fails.push(key);
+      if (unknown && c.permitirDesconocido) pendientes.push(key);
       var pts = ok ? criterionPoints(v, c) : 0;
       pesoTotal += Number(c.peso) || 0;
       total += pts;
@@ -124,13 +134,13 @@
     if (sp > 0) {
       var spts = sig.ratio * sp;
       total += spts; pesoTotal += sp;
-      breakdown.push({ key: 'signals', label: 'Señales', value: sig.hits.length, points: spts, max: sp, ok: true });
+      breakdown.push({ key: 'signals', label: cfg.signals.label || 'Información pública', value: sig.hits.length, points: spts, max: sp, ok: true });
     }
     var score = pesoTotal > 0 ? (total / pesoTotal) * 100 : 0;
     score = Math.round(score * 10) / 10;
     var eligible = fails.length === 0;
     var tier = !eligible ? null : score >= cfg.tiers.A ? 'A' : score >= cfg.tiers.B ? 'B' : 'C';
-    return { eligible: eligible, score: score, tier: tier, breakdown: breakdown, fails: fails, signals: sig.hits };
+    return { eligible: eligible, score: score, tier: tier, breakdown: breakdown, fails: fails, pendientes: pendientes, signals: sig.hits };
   }
 
   // Canal recomendado para el primer contacto, por orden de fiabilidad.
@@ -246,6 +256,7 @@
 
   return {
     DEFAULT_CONFIG: DEFAULT_CONFIG,
+    CONFIG_VERSION: CONFIG_VERSION,
     CURRENT_YEAR: CURRENT_YEAR,
     mergeConfig: mergeConfig,
     scoreCompany: scoreCompany,

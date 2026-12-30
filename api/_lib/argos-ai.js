@@ -128,7 +128,7 @@ const RESEARCH_SCHEMA = obj({
   advertencias: arr(str)
 });
 
-const RESEARCH_SYSTEM = `Eres analista de inteligencia comercial de DBCG, una consultora española que acompaña a PyMEs consolidadas (más de 20 años, 7,5-20 M€ de ventas, 12-50 empleados) en: diagnóstico de situación, preparación de la sucesión y rediseño de procesos con IA, repensar el modelo de negocio con IA, análisis de procesos comerciales/operativos/financieros y estrategia de crecimiento, M&A y micro-private equity.
+const RESEARCH_SYSTEM = `Eres analista de inteligencia comercial de DBCG, una consultora española que acompaña a PyMEs consolidadas (más de 20 años, 7,5-20 M€ de ventas, 20-49 empleados) en: diagnóstico de situación, preparación de la sucesión y rediseño de procesos con IA, repensar el modelo de negocio con IA, análisis de procesos comerciales/operativos/financieros y estrategia de crecimiento, M&A y micro-private equity.
 
 Investiga en fuentes públicas y fiables: web corporativa (aviso legal: CIF, domicilio), BORME (nombramientos, ceses, cambios de administrador, ampliaciones), rankings con datos del Registro Mercantil (elEconomista Ranking de Empresas, Infoempresa, Expansión), prensa económica y regional, asociaciones empresariales y sus publicaciones (patronales sectoriales y territoriales de CEPYME/CEOE, cámaras de comercio, asociaciones de empresa familiar: directorios de socios, juntas directivas, memorias, premios), bolsas de transmisión de empresas, LinkedIn (sólo lo que aparezca indexado públicamente en buscadores).
 
@@ -199,7 +199,7 @@ async function harvest({ segmento, plan, criterios, excluir = [], limite = 15 })
     ? '\nFuentes ya identificadas en pasadas anteriores (vuelve a consultarlas primero, p. ej. directorios de socios):\n' + plan.fuentesConocidas.map(s => `- ${s.nombre} (${s.tipo}): ${s.url}`).join('\n')
     : '';
   const prompt = `Objetivo: encontrar PyMEs reales del segmento «${segmento.sectorNombre || 'cualquier sector'} · ${segmento.provinciaNombre || 'España'}» que probablemente cumplan:
-- ventas entre ${c.ventasMin ?? 7.5} y ${c.ventasMax ?? 20} M€, ${c.empMin ?? 12}-${c.empMax ?? 50} empleados, constituidas hace al menos ${c.antigMin ?? 20} años.
+- ventas entre ${c.ventasMin ?? 7.5} y ${c.ventasMax ?? 20} M€, ${c.empMin ?? 20}-${c.empMax ?? 49} empleados, constituidas hace al menos ${c.antigMin ?? 20} años.
 
 Método:
 1. Primero identifica las asociaciones, federaciones, clústeres y la cámara de comercio relevantes para este sector y provincia, y localiza sus directorios de socios, juntas directivas, memorias o noticias con empresas. Abre y lee esas páginas.

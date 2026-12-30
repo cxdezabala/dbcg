@@ -243,6 +243,54 @@ async function watchCompanies(ids, { deadline } = {}) {
   return { revisadas: out };
 }
 
+// --- 3b. Investigación automática de la base -----------------------------------
+// Las empresas importadas que cumplen los criterios se investigan solas (web,
+// decisor, sucesión, cambios) y pasan a «Investigada» en el pipeline. Con tope
+// diario para controlar el coste.
+const today = () => new Date().toISOString().slice(0, 10);
+// Errores que no se arreglan reintentando con otra empresa (clave, saldo, modelo).
+const FATAL = /\b(401|403|404|429)\b|quota|billing|credit|deprecated|api key|OPENAI_API_KEY/i;
+function quotaLeft(engine, motor) {
+  const q = engine.investigacion && engine.investigacion.fecha === today() ? engine.investigacion.n : 0;
+  return Math.max(0, (Number(motor.maxInvestigarDia) || 0) - q);
+}
+const sectorNombre = id => (CATALOG.SECTORS.find(s => s.id === id) || {}).label || '';
+const provNombre = id => (GEO.provinces.find(p => p.id === id) || {}).name || '';
+
+async function enrichCompanies({ provinciaId = '', sectorId = '', limit = 3, ids = null, deadline = 0, manual = false } = {}) {
+  const { motor, config, engine } = await context();
+  const companies = await store.listCompanies();
+  let due = ids && ids.length ? companies.filter(c => ids.includes(c.id))
+    : SRC.dueForResearch(companies, SCORING, config, motor, { provinciaId, sectorId });
+  const pendientes = due.length;
+  const cupo = manual ? limit : Math.min(limit, quotaLeft(engine, motor));
+  due = due.slice(0, cupo);
+  const hechas = [];
+  for (const c of due) {
+    if (deadline && Date.now() > deadline) break;
+    try {
+      const r = await ai.research({ ...c, provinciaNombre: c.provinciaNombre || provNombre(c.provincia), sectorNombre: sectorNombre(c.sector) });
+      const patch = SRC.applyResearch(c, r);
+      const out = { ...c, ...patch };
+      delete out.researchError;
+      await store.putCompanies([out]);
+      hechas.push({ id: c.id, nombre: c.name, decisores: (out.decisionMakers || []).length });
+    } catch (err) {
+      await store.putCompanies([{ ...c, researchError: { at: now(), message: err.message } }]);
+      hechas.push({ id: c.id, nombre: c.name, error: err.message });
+      if (FATAL.test(err.message)) break;
+    }
+  }
+  if (hechas.length) {
+    const q = engine.investigacion && engine.investigacion.fecha === today() ? engine.investigacion.n : 0;
+    engine.investigacion = { fecha: today(), n: q + hechas.length };
+    recordRun(engine, { tipo: 'investigacion', investigadas: hechas.length, detalle: hechas });
+    await store.setEngine(engine);
+    await store.appendLog({ tipo: 'motor', detalle: `Investigación automática: ${hechas.filter(h => !h.error).length} empresas investigadas` });
+  }
+  return { investigadas: hechas.filter(h => !h.error).length, errores: hechas.filter(h => h.error), empresas: hechas, pendientes: Math.max(0, pendientes - hechas.length), cupoRestante: quotaLeft(engine, motor) };
+}
+
 // --- 4. Programación (cron) --------------------------------------------------
 // Una pasada al día con presupuesto de tiempo: verificar lo pendiente o
 // cosechar un segmento vencido, y vigilar empresas si queda margen.
@@ -251,7 +299,18 @@ const STEP_MS = 140000; // margen para una llamada de investigación con herrami
 // Un paso del motor: verificar candidatas pendientes o, si no hay, cosechar
 // la siguiente búsqueda del plan. Devuelve qué hizo (o nada si está al día).
 async function step() {
-  const { motor, engine } = await context();
+  const { motor, config, engine } = await context();
+  // 1. Investigar las empresas de la base que cumplen (con tope diario).
+  if (motor.investigarBase && quotaLeft(engine, motor) > 0) {
+    const due = SRC.dueForResearch(await store.listCompanies(), SCORING, config, motor);
+    if (due.length) {
+      const r = await enrichCompanies({ limit: 1 });
+      const fatal = r.errores.find(e => FATAL.test(e.error));
+      if (r.investigadas || r.errores.length) return { tipo: 'investigacion', ...r, ...(fatal ? { error: fatal.error } : {}) };
+    }
+  }
+  // 2. Descubrir empresas nuevas en la web (opcional: más caro).
+  if (!motor.cosechaWeb) return { tipo: 'al_dia' };
   const pending = (await store.listCandidates()).filter(k => k.estado === 'pendiente');
   if (pending.length) return { tipo: 'verificacion', ...(await verifyPending()) };
   const due = SRC.dueSegments(planFor(motor), engine);
@@ -279,4 +338,4 @@ async function runScheduled(deadline) {
   return { activo: true, done };
 }
 
-module.exports = { searchArea, unitFor, harvestSegment, verifyPending, watchCompanies, runScheduled, step, applyWatch, planFor };
+module.exports = { enrichCompanies, searchArea, unitFor, harvestSegment, verifyPending, watchCompanies, runScheduled, step, applyWatch, planFor };
