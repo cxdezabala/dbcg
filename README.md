@@ -27,6 +27,8 @@ Sitio estático de **Digital Business Consulting Group S.L.** Sin framework, sin
 
 > Los logos, que antes iban incrustados en base64 dentro del HTML, ahora son archivos PNG en `/assets`. Esto reduce el peso de `index.html` de ~172 KB a ~20 KB y de `monitor.html` de ~95 KB a ~38 KB.
 
+> **Argos** (`/argos`, radar de PyMEs y prospección comercial) está documentado en [`ARGOS.md`](ARGOS.md).
+
 ---
 
 ## 2. Datos de la empresa y contacto

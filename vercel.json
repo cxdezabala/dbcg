@@ -1,16 +1,21 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "trailingSlash": false,
+  "functions": {
+    "api/argos.js": { "maxDuration": 300 }
+  },
   "crons": [
     { "path": "/api/refresh-drivers", "schedule": "0 7 * * *" },
-    { "path": "/api/refresh-projections", "schedule": "5 7 * * *" }
+    { "path": "/api/refresh-projections", "schedule": "5 7 * * *" },
+    { "path": "/api/argos?action=tick", "schedule": "30 8 * * 1-5" }
   ],
   "rewrites": [
     { "source": "/kairos", "destination": "/kairos.html" },
     { "source": "/aviso-legal", "destination": "/aviso-legal.html" },
     { "source": "/politica-privacidad", "destination": "/politica-privacidad.html" },
     { "source": "/telos", "destination": "/telos.html" },
-    { "source": "/telos/advisor", "destination": "/telos-advisor.html" }
+    { "source": "/telos/advisor", "destination": "/telos-advisor.html" },
+    { "source": "/argos", "destination": "/argos.html" }
   ],
   "redirects": [
     {
@@ -88,6 +93,20 @@
     },
     {
       "source": "/telos-advisor.html",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'" }
+      ]
+    },
+    {
+      "source": "/argos",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'" }
+      ]
+    },
+    {
+      "source": "/argos.html",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
         { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'" }
