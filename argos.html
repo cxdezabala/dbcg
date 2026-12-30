@@ -257,6 +257,11 @@ pre.msg{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.6;
 .mstrip{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;padding:10px 0 14px;margin-bottom:4px;border-bottom:1px solid var(--line);font-size:13.5px}
 .mstrip .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--faint);margin-right:-10px}
 .mstrip .dot.on{background:var(--good)}
+.mstrip .acc{color:var(--accent-ink);font-weight:600}
+.search-box{border-top:2px solid var(--text)}
+.job{padding:12px 14px;border-radius:var(--r);background:var(--accent-50);font-size:13.5px;line-height:1.5}
+.job.ok{background:var(--good-bg)}
+.job.err{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent-ink)}
 .big{font-size:32px;font-weight:700;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
 .big.acc{color:var(--accent-ink)}
 .pbar{height:6px;background:var(--line-2);border-radius:3px;overflow:hidden}
@@ -402,10 +407,11 @@ function loadState() {
 // ---------- App ----------
 function App() {
   const [st, setSt] = useState(loadState);
-  const [view, setViewRaw] = useState('ranking');
+  const [view, setViewRaw] = useState('explorar');
   const [sub, setSub] = useState(null);
   // setView('ajustes:fuentes') abre una pestaña concreta de una sección.
-  const setView = v => { const [a, b] = String(v).split(':'); setViewRaw(a); setSub(b || null); };
+  const ALIAS = { atlas: ['explorar'], ranking: ['explorar'], motor: ['ajustes', 'motor'], secuencias: ['pipeline', 'hoy'], contactos: ['pipeline', 'decisores'] };
+  const setView = v => { let [a, b] = String(v).split(':'); if (ALIAS[a]) [a, b] = [ALIAS[a][0], b || ALIAS[a][1]]; setViewRaw(a); setSub(b || null); window.scrollTo && window.scrollTo(0, 0); };
   const [openId, setOpenId] = useState(null);
   const [server, setServer] = useState({ authed: false, connectors: null, checked: false });
   const [toast, setToast] = useState(null);
@@ -512,29 +518,59 @@ function App() {
   const setStage = useCallback((id, stage) => patchCompany(id, c => ({ pipeline: { ...(c.pipeline || {}), stage, updatedAt: new Date().toISOString() } })), [patchCompany]);
 
   const open = openId ? companies.find(c => c.id === openId) : null;
+  // Búsqueda de una zona: cosecha → verificación → decisores de las nuevas.
+  const [job, setJob] = useState(null);
+  const jobRef = useRef(false);
+  const runSearch = async (provinciaId, sectorId) => {
+    if (jobRef.current) return;
+    jobRef.current = true;
+    const pr = geo && geo.provinces.find(x => x.id === provinciaId);
+    const zona = (pr ? pr.name : 'España') + ' · ' + (sectorId ? SECTOR[sectorId].label : 'todos los sectores');
+    const base = { zona, provinciaId: provinciaId || '', sectorId: sectorId || '', t0: Date.now() };
+    const J = o => setJob(j => ({ ...base, ...(j || {}), ...o }));
+    setJob({ ...base, fase: 1, msg: 'Buscando empresas en asociaciones, cámaras, premios, rankings, BORME y prensa (1-3 min)…' });
+    try {
+      await api('', { action: 'save-settings', settings: { config: st.config, templates: st.templates, channelTemplates: st.channelTemplates, sender: st.sender, motor: st.motor } });
+      const r = await api('', { action: 'engine-search', provinciaId: provinciaId || '', sectorId: sectorId || '' });
+      J({ encontradas: r.encontradas, nuevas: r.nuevas });
+      let pend = r.pendientes || [], verif = 0, aptas = 0, altas = [];
+      const tot = pend.length;
+      while (pend.length) {
+        const batch = pend.slice(0, 6); pend = pend.slice(6);
+        J({ fase: 2, msg: `Verificando ventas, plantilla y antigüedad: ${Math.min(verif + batch.length, tot)} de ${tot} empresas…` });
+        const v = await api('', { action: 'engine-verify', ids: batch });
+        verif += v.verificadas || 0; aptas += v.aptas || 0; altas = altas.concat(v.empresas || []);
+        if (!v.verificadas) break;
+      }
+      await refreshServer();
+      const top = altas.slice(0, 3);
+      for (let i = 0; i < top.length; i++) {
+        J({ fase: 3, msg: `Buscando al decisor de ${top[i].name} (${i + 1} de ${top.length})…` });
+        try { const res = await api('', { action: 'research', company: top[i] }); patchCompany(top[i].id, x => applyResearch(x, res.research)); } catch (e) { /* sigue con la siguiente */ }
+      }
+      J({ fase: 4, done: true, verif, aptas, altas: altas.length, decisores: top.length });
+      notify(`${zona}: ${r.encontradas || 0} empresas encontradas, ${altas.length} cumplen y entran en el pipeline`);
+    } catch (e) {
+      J({ done: true, error: e.message });
+    }
+    jobRef.current = false;
+  };
   const plan = useMemo(() => geo && dirce ? SRC.autoPlan(dirce, geo.provinces, C.SECTORS, st.motor) : [], [geo, dirce, st.motor]);
-  const ctx = { st, update, dirce, plan, sub, engineData, setEngineData, companies, filtered, filters, setFilters, geo, provById, provByName, server, refreshServer, notify, setOpenId, patchCompany, setStage, setView };
+  const ctx = { st, update, dirce, plan, sub, job, setJob, runSearch, engineData, setEngineData, companies, filtered, filters, setFilters, geo, provById, provByName, server, refreshServer, notify, setOpenId, patchCompany, setStage, setView };
 
   const dueCount = Object.values(st.enrollments).reduce((n, e) => n + (e.paused || e.replied ? 0 : (e.steps || []).filter(s => (s.status === 'pendiente' || s.status === 'aprobado') && new Date(s.due) <= new Date()).length), 0);
   const porRevisar = engineData.candidates.filter(k => k.estado === 'apta' || k.estado === 'incompleta').length;
   const NAV = [
-    ['ranking', 'Prioridades', filtered.length],
-    ['atlas', 'Mapa'],
-    ['motor', 'Motor', porRevisar || null, true],
-    ['secuencias', 'Contacto', dueCount || null, true],
-    ['pipeline', 'Pipeline'],
-    ['ajustes', 'Ajustes']
+    ['explorar', 'Explorar'],
+    ['pipeline', 'Pipeline', dueCount || null, true],
+    ['ajustes', 'Ajustes', porRevisar || null]
   ];
   const navBtn = ([id, label, cnt, hot]) => <button key={id} data-view={id} className={'nav' + (view === id ? ' on' : '')} aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>{label}{cnt ? <span className={'cnt' + (hot ? ' hot' : '')}>{fmtN(cnt)}</span> : null}</button>;
-  const dataViews = ['ranking', 'secuencias', 'pipeline'];
-  const searchViews = ['atlas', 'ranking'];
+  const searchViews = ['explorar'];
   const TITLES = {
-    ranking: ['Prioridades', 'Las empresas que encuentra el motor, ordenadas por tus criterios de scoring'],
-    atlas: ['Mapa', 'Dónde están las PyMEs en España y por dónde va el motor'],
-    motor: ['Motor', 'Busca solo en fuentes públicas, verifica cifras y vigila cambios'],
-    secuencias: ['Contacto', 'Decisores, tareas de hoy y mensajes'],
-    pipeline: ['Pipeline', 'De empresa identificada a reunión y propuesta'],
-    ajustes: ['Ajustes', 'Criterios, fuentes y conexión']
+    explorar: ['Explorar', 'Elige provincia y sector: el motor busca ahí empresas reales y las ordena con tus criterios'],
+    pipeline: ['Pipeline', 'Las empresas que cumplen entran solas; aquí avanzan hasta la reunión'],
+    ajustes: ['Ajustes', 'Criterios, motor, fuentes, mensajes y conexión']
   };
 
   if (!geo || !server.checked) return <div className="empty" style={{ paddingTop: 120 }}><span className="spin" /> Cargando Argos…</div>;
@@ -561,17 +597,10 @@ function App() {
           <div className="grow" />
           {searchViews.includes(view) && st.companies.length > 0 && <input id="q" className="input search" type="search" placeholder="Buscar empresa o provincia" aria-label="Buscar" value={filters.q} onChange={e => setFilters({ ...filters, q: e.target.value })} />}
         </div>
-        {(view === 'atlas' || view === 'ranking') && st.companies.length > 0 && <FilterBar ctx={ctx} />}
-        {view === 'atlas' && st.companies.length === 0 && <FilterBar ctx={ctx} market />}
+        {view === 'explorar' && <FilterBar ctx={ctx} market />}
         <div className="content">
-          {(view === 'ranking' || view === 'atlas') && <MotorStrip ctx={ctx} />}
-          {st.companies.length === 0 && dataViews.includes(view) && view !== 'atlas' ? <Onboarding ctx={ctx} /> : <>
-          {view === 'atlas' && <AtlasView ctx={ctx} />}
-          {view === 'ranking' && <RankingView ctx={ctx} />}
-          {view === 'secuencias' && <SequencesView ctx={ctx} />}
-          {view === 'pipeline' && <PipelineView ctx={ctx} />}
-          </>}
-          {view === 'motor' && <EngineView ctx={ctx} />}
+          {view === 'explorar' && <><MotorStrip ctx={ctx} /><AtlasView ctx={ctx} /><ResultsView ctx={ctx} /></>}
+          {view === 'pipeline' && <PipelineHub ctx={ctx} />}
           {view === 'ajustes' && <SettingsView ctx={ctx} />}
         </div>
       </main>
@@ -614,6 +643,13 @@ function LoginGate({ onDone }) {
 // ---------- Filtros ----------
 const EMPTY_FILTERS = { sectores: [], ccaa: '', provincia: '', tiers: [], soloElegibles: true, sucesion: '', canal: '', q: '', etapa: '' };
 function FilterBar({ ctx, market }) {
+  // El desplegable de sectores (<details>) se cierra al pulsar fuera o con Esc.
+  const secRef = useRef(null);
+  useEffect(() => {
+    const close = e => { const d = secRef.current; if (d && d.open && (e.key === 'Escape' || (e.type === 'pointerdown' && !d.contains(e.target)))) d.open = false; };
+    document.addEventListener('pointerdown', close); document.addEventListener('keydown', close);
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', close); };
+  }, []);
   const { filters: f, setFilters, geo } = ctx;
   const set = p => setFilters({ ...f, ...p });
   const ccaas = [...new Set(geo.provinces.map(p => p.ccaa))].sort();
@@ -627,7 +663,7 @@ function FilterBar({ ctx, market }) {
       <button className="btn btn-s btn-sm ftoggle" aria-expanded={open} onClick={() => setOpen(!open)}>Filtros{nActive ? ' · ' + nActive : ''}</button>
       <select id="f-ccaa" className="select" aria-label="Comunidad autónoma" value={f.ccaa} onChange={e => set({ ccaa: e.target.value, provincia: '' })}><option value="">Toda España</option>{ccaas.map(x => <option key={x}>{x}</option>)}</select>
       <select id="f-prov" className="select" aria-label="Provincia" value={f.provincia} onChange={e => set({ provincia: e.target.value })}><option value="">Todas las provincias</option>{provs.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-      <details>
+      <details ref={secRef}>
         <summary>{f.sectores.length ? f.sectores.length === 1 ? SECTOR[f.sectores[0]].label : f.sectores.length + ' sectores' : 'Todos los sectores'}</summary>
         <div className="pop">{C.SECTORS.map(s => <label key={s.id}><input type="checkbox" checked={f.sectores.includes(s.id)} onChange={() => toggle('sectores', s.id)} />{s.label}</label>)}</div>
       </details>
@@ -664,25 +700,61 @@ function Onboarding({ ctx }) {
   </div>;
 }
 
-// Franja de estado del motor, encima de Prioridades y Mapa.
+// Franja de estado del motor, encima del mapa.
 function MotorStrip({ ctx }) {
-  const { plan, engineData, st, setView } = ctx;
+  const { plan, engineData, st, setView, job } = ctx;
   if (!plan.length) return null;
   const pr = SRC.planProgress(plan, engineData.engine);
-  const provs = Object.values(pr.porProvincia);
-  const recorridas = plan.filter(u => u.fase === 1 && pr.porProvincia[u.provinciaId] && (engineData.engine?.segmentos?.[u.id]?.ultima)).length;
-  const next = SRC.dueSegments(plan, engineData.engine)[0];
+  const recorridas = plan.filter(u => u.fase === 1 && engineData.engine?.segmentos?.[u.id]?.ultima).length;
   const cands = engineData.candidates || [];
   return <div className="mstrip">
     <span className={'dot' + (st.motor.activo ? ' on' : '')} />
-    <b>{st.motor.activo ? 'Motor activo' : 'Motor en pausa'}</b>
-    <span>{fmtN(recorridas)} de {fmtN(provs.length)} provincias recorridas</span>
-    <span>{fmtN(cands.length)} empresas encontradas por el motor</span>
-    <span>{fmtN(st.companies.length)} en Prioridades</span>
-    {next && <span className="muted">Siguiente: {next.provinciaNombre}{next.sectorNombre ? ' · ' + next.sectorNombre : ''}</span>}
+    <b>{st.motor.activo ? 'Búsqueda automática activa' : 'Búsqueda automática en pausa'}</b>
+    <span>{fmtN(recorridas)} de 52 provincias recorridas</span>
+    <span>{fmtN(cands.length)} empresas encontradas</span>
+    <span>{fmtN(st.companies.length)} cumplen tus criterios</span>
+    {job && !job.done && <span className="acc"><span className="spin" /> {job.zona}</span>}
     <div style={{ flex: 1 }} />
-    <a href="#" onClick={e => { e.preventDefault(); setView('motor'); }}>Ver el motor</a>
+    <a href="#" onClick={e => { e.preventDefault(); setView('ajustes:motor'); }}>Detalle del motor</a>
   </div>;
+}
+
+// Buscar empresas en la zona seleccionada (provincia y sector del filtro).
+function SearchBox({ ctx }) {
+  const { filters, provById, server, job, runSearch, engineData, companies, provByName, setView } = ctx;
+  const cx = server.connectors || {};
+  const prov = filters.provincia, secs = filters.sectores;
+  const sector = secs.length === 1 ? secs[0] : '';
+  const zona = (prov ? provById[prov].name : 'España') + ' · ' + (sector ? SECTOR[sector].label : 'todos los sectores');
+  const unitId = 'auto-' + (prov || 'es') + '-' + (sector || 'todos');
+  const est = engineData.engine?.segmentos?.[unitId];
+  const inZone = (pid, sid) => (!prov || pid === prov) && (!secs.length || secs.includes(sid));
+  const nCompanies = companies.filter(c => inZone(c.provincia, c.sector) && c.sc.eligible).length;
+  const nCands = (engineData.candidates || []).filter(k => k.estado !== 'aceptada' && k.estado !== 'descartada' && inZone(k.provinciaId || provByName[norm(k.provincia || '')], k.sectorId)).length;
+  const mine = job && job.zona === zona;
+  const busy = job && !job.done;
+  const blocked = !server.authed ? 'Inicia sesión para buscar.' : !cx.anthropic ? 'Falta configurar ANTHROPIC_API_KEY en Vercel (Settings › Environment Variables › Production) y volver a desplegar.' : !cx.kv ? 'Falta conectar Vercel KV al proyecto.' : '';
+  const errText = e => /ANTHROPIC|503/.test(e) ? 'Falta configurar ANTHROPIC_API_KEY en Vercel.' : /KV/.test(e) ? 'Falta conectar Vercel KV.' : /401|sesión/i.test(e) ? 'La sesión ha caducado: vuelve a entrar.' : e;
+  return <div className="card search-box"><div className="card-b">
+    <div className="xs muted" style={{ textTransform: 'uppercase', letterSpacing: '.06em', fontWeight: 600 }}>Zona seleccionada</div>
+    <h3 style={{ margin: '4px 0 10px', fontSize: 19 }}>{zona}</h3>
+    {secs.length > 1 && <div className="xs muted" style={{ marginBottom: 8 }}>Para buscar, deja un solo sector en el filtro.</div>}
+    <div className="row small" style={{ gap: 18, marginBottom: 12 }}>
+      <span><b>{fmtN(nCompanies)}</b> cumplen criterios</span>
+      <span><b>{fmtN(nCands)}</b> por confirmar</span>
+      <span className="muted">{est?.ultima ? 'Última búsqueda: ' + fmtDate(est.ultima) : 'Aún sin buscar aquí'}</span>
+    </div>
+    {mine && <div className={'job' + (job.error ? ' err' : job.done ? ' ok' : '')}>
+      {job.error ? <><b>No se pudo completar la búsqueda.</b><div>{errText(job.error)}</div></>
+        : job.done ? <><b>Búsqueda terminada.</b><div>{fmtN(job.encontradas || 0)} empresas encontradas · {fmtN(job.verif || 0)} verificadas · <b>{fmtN(job.altas || 0)} cumplen y ya están en el pipeline</b>{job.decisores ? ' · decisor buscado en ' + job.decisores : ''}.</div>{(job.encontradas || 0) === 0 && <div className="xs" style={{ marginTop: 4 }}>El motor no encontró empresas nuevas en fuentes públicas para esta zona. Prueba con la provincia sin sector, o con otro sector.</div>}</>
+        : <><div className="row" style={{ gap: 8 }}><span className="spin" /><b>Paso {job.fase} de 3</b></div><div>{job.msg}</div><div className="xs muted" style={{ marginTop: 4 }}>Puedes seguir navegando; los resultados aparecerán solos.</div></>}
+    </div>}
+    <button className="btn btn-p" style={{ width: '100%', marginTop: 12 }} disabled={!!busy || !!blocked || secs.length > 1} onClick={() => runSearch(prov, sector)}>
+      {busy ? <><span className="spin" /> Buscando{mine ? '' : ' en ' + job.zona}…</> : (est?.ultima ? 'Buscar más empresas aquí' : 'Buscar empresas aquí')}
+    </button>
+    {blocked ? <div className="xs" style={{ marginTop: 8, color: 'var(--accent-ink)' }}>{blocked}</div>
+      : <div className="xs muted" style={{ marginTop: 8 }}>Busca en asociaciones, cámaras, premios, rankings, BORME y prensa; verifica ventas, plantilla y antigüedad con su fuente, y lo que cumple entra en el <a href="#" onClick={e => { e.preventDefault(); setView('pipeline'); }}>pipeline</a> con el decisor.</div>}
+  </div></div>;
 }
 
 // ---------- Atlas ----------
@@ -738,7 +810,7 @@ function AtlasView({ ctx }) {
   const qPos = id => { const i = queue.findIndex(u => u.provinciaId === id && u.fase === 1); return i < 0 ? null : i + 1; };
   const hasRadar = st.companies.length > 0;
   const [layerPick, setLayer] = useState(null);
-  const layer = !hasRadar ? 'mercado' : (layerPick || 'radar');
+  const layer = !hasRadar ? 'mercado' : (layerPick || 'mercado');
   const [metric, setMetric] = useState('count');
   const [mMetric, setMMetric] = useState('u');
   const sel = filters.provincia;
@@ -862,6 +934,7 @@ function AtlasView({ ctx }) {
           </div>
         </div>
         <div className="col-r grid" style={{ alignContent: 'start' }}>
+          <SearchBox ctx={ctx} />
           {sel ? <div className="card">
             <div className="card-h"><h3>{provById[sel].name}</h3><span className="hint">{provById[sel].ccaa}</span></div>
             <div className="card-b">
@@ -871,14 +944,11 @@ function AtlasView({ ctx }) {
                 <div><b>{fmtN(mkt[sel].e20)}</b><span>de 20 a 49</span></div>
                 <div><b>{fmtN((agg[sel] || {}).count || 0)}</b><span>en tu radar ({fmtP(mkt[sel].cob || 0, 2)})</span></div>
               </div>}
-              {(() => { const g = prog.porProvincia[sel]; const q = qPos(sel); return <div className="small" style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line-2)' }}>
-                <b>Motor:</b> {g && g.hechas ? <>{fmtN(g.hechas)} de {fmtN(g.total)} búsquedas hechas · {fmtN(g.nuevas)} empresas nuevas · última {fmtDate(g.ultima)}</> : q ? <>en cola, posición {fmtN(q)} de {fmtN(queue.length)}</> : 'sin búsquedas previstas'}
-              </div>; })()}
             </div>
           </div> : null}
           <div className="card">
             {topList.length ? <>
-              <div className="card-h"><h3>Prioridad en {scopeName}</h3><div style={{ flex: 1 }} /><a href="#" className="small" onClick={e => { e.preventDefault(); setView('ranking'); }}>Ver todas</a></div>
+              <div className="card-h"><h3>Prioridad en {scopeName}</h3><div style={{ flex: 1 }} /><a href="#results" className="small" onClick={e => { e.preventDefault(); document.getElementById('results')?.scrollIntoView({ behavior: 'smooth' }); }}>Ver todas</a></div>
               <div className="card-b" style={{ padding: '6px 20px 12px' }}>
                 {topList.map(c => (
                   <div key={c.id} className="row" style={{ padding: '10px 0', borderBottom: '1px solid var(--line-2)', cursor: 'pointer', gap: 12 }} onClick={() => setOpenId(c.id)}>
@@ -903,35 +973,6 @@ function AtlasView({ ctx }) {
           </div>
         </div>
       </div>
-      <div className={hasRadar ? 'grid g-2' : 'grid'}>
-        {hasRadar && <div className="card">
-          <div className="card-h"><h3>Radar por sector</h3><span className="hint">Pulsa para filtrar</span></div>
-          <div className="card-b">
-            {bySector.map(s => (
-              <div key={s.id} className={'hbar' + (filters.sectores.includes(s.id) ? ' on' : '')} style={{ cursor: 'pointer', fontWeight: filters.sectores.includes(s.id) ? 700 : 400 }} onClick={() => setFilters({ ...filters, sectores: filters.sectores.includes(s.id) ? filters.sectores.filter(x => x !== s.id) : [...filters.sectores, s.id] })} title={s.cnae}>
-                <span>{s.label}</span><div className="track"><div className="fill" style={{ width: (s.n / maxSec * 100) + '%' }} /></div><span className="num">{s.n}</span>
-              </div>
-            ))}
-          </div>
-        </div>}
-        <div className="card">
-          <div className="card-h"><h3>Provincias</h3><span className="hint">Universo INE frente a lo que ya tienes en el radar</span></div>
-          <div className="tw" style={{ maxHeight: 460, overflowY: 'auto', marginTop: 8 }}>
-            <table className="table">
-              <thead><tr><th>Provincia</th><th className="num">{Unit} 10-49</th><th className="num">{bySec ? 'Peso sector' : 'Peso'}</th><th className="num">En radar</th><th className="num">Cobertura</th>{hasRadar && <><th className="num">Tier A</th><th className="num">Score medio</th></>}</tr></thead>
-              <tbody>{rows.map(p => (
-                <tr key={p.id} className={'click' + (p.id === sel ? ' sel' : '')} onClick={() => pick(p.id === sel ? '' : p.id)}>
-                  <td><b>{p.name}</b> <span className="xs muted">{p.ccaa}</span></td>
-                  <td className="num">{p.m.u != null ? fmtN(p.m.u) : '—'}</td>
-                  <td className="num">{p.m.peso != null ? fmtP(p.m.peso) : '—'}</td>
-                  <td className="num">{fmtN(p.r.count)}</td>
-                  <td className="num">{p.m.u ? fmtP(p.r.count / p.m.u * 100, 2) : '—'}</td>
-                  {hasRadar && <><td className="num">{p.r.a}</td><td className="num">{p.r.count ? p.r.avg.toFixed(1) : '—'}</td></>}
-                </tr>))}</tbody>
-            </table>
-          </div>
-        </div>
-      </div>
     </>
   );
 }
@@ -944,7 +985,7 @@ function exportCSV(rows) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'argos-empresas.csv'; a.click();
 }
 
-function RankingView({ ctx }) {
+function RankingView({ ctx, title, empty }) {
   const { filtered, setOpenId, update, st, notify } = ctx;
   const [sort, setSort] = useState({ k: 'score', d: -1 });
   const [selIds, setSelIds] = useState([]);
@@ -966,11 +1007,11 @@ function RankingView({ ctx }) {
   return (
     <div>
       <div className="card">
-        <div className="card-h"><h3>{fmtN(rows.length)} empresas</h3><span className="hint">Pesos: ventas {st.config.criteria.ventas.peso} · trayectoria {st.config.criteria.antiguedad.peso} · empleados {st.config.criteria.empleados.peso}{st.config.signals.peso ? ' · señales ' + st.config.signals.peso : ''}</span>
+        <div className="card-h"><h3>{title ? title(rows.length) : fmtN(rows.length) + ' empresas'}</h3><span className="hint">Orden por score · pesos: ventas {st.config.criteria.ventas.peso} · trayectoria {st.config.criteria.antiguedad.peso} · empleados {st.config.criteria.empleados.peso}{st.config.signals.peso ? ' · señales ' + st.config.signals.peso : ''}</span>
           <div style={{ flex: 1 }} />
           {selIds.length > 0 && <button className="btn btn-p btn-sm" onClick={enrollSel}>Iniciar secuencia ({selIds.length})</button>}
           <button className="btn btn-s btn-sm" onClick={() => exportCSV(rows)}>Exportar CSV</button></div>
-        <div className="tw" style={{ overflowY: 'auto', maxHeight: 'calc(100vh - 260px)', marginTop: 10 }}>
+        <div className="tw" style={{ overflowY: 'auto', maxHeight: 640, marginTop: 10 }}>
           <table className="table">
             <thead><tr><th style={{ width: 30 }}><input type="checkbox" checked={selIds.length > 0 && selIds.length === Math.min(limit, rows.length)} onChange={e => setSelIds(e.target.checked ? rows.slice(0, limit).map(r => r.id) : [])} /></th>
               {th('score', 'Score', 'num')}<th>Tier</th>{th('name', 'Empresa')}{th('sector', 'Sector')}{th('prov', 'Provincia')}{th('ventas', 'Ventas', 'num')}{th('empleados', 'Empl.', 'num')}{th('antig', 'Años', 'num')}<th>Señales</th><th>Canal</th><th>Etapa</th></tr></thead>
@@ -991,11 +1032,45 @@ function RankingView({ ctx }) {
             </tbody>
           </table>
           {rows.length > limit && <div className="empty"><button className="btn btn-s" onClick={() => setLimit(limit + 200)}>Mostrar más ({rows.length - limit} restantes)</button></div>}
-          {rows.length === 0 && <div className="empty">Ninguna empresa cumple los filtros. Revisa los criterios o importa datos.</div>}
+          {rows.length === 0 && <div className="empty">{empty || 'Ninguna empresa cumple los filtros. Revisa los criterios o importa datos.'}</div>}
         </div>
       </div>
     </div>
   );
+}
+
+// Resultados de la zona seleccionada: las que cumplen (ya en el pipeline) y
+// las encontradas que faltan por confirmar, cada una con sus fuentes.
+function ResultsView({ ctx }) {
+  const { filters, provById, engineData, provByName, setView } = ctx;
+  const prov = filters.provincia, secs = filters.sectores;
+  const zona = (prov ? provById[prov].name : filters.ccaa || 'España') + (secs.length ? ' · ' + secs.map(id => SECTOR[id].label).join(', ') : '');
+  const inScope = k => {
+    const pid = k.provinciaId || provByName[norm(k.provincia || '')];
+    if (prov && pid !== prov) return false;
+    if (filters.ccaa && pid && provById[pid] && provById[pid].ccaa !== filters.ccaa) return false;
+    if (secs.length && !secs.includes(k.sectorId)) return false;
+    return true;
+  };
+  const cands = (engineData.candidates || []).filter(k => ['pendiente', 'incompleta', 'apta'].includes(k.estado) && inScope(k))
+    .sort((a, b) => (b.origenes || []).length - (a.origenes || []).length);
+  const EST = { pendiente: ['Por verificar', ''], incompleta: ['Faltan datos', 'warn'], apta: ['Cumple · por confirmar', 'good'] };
+  const Fig = ({ k, f, fmt }) => { const v = f === 'fundacion' ? k.fundacion : k[f]; const u = ((k.verificacion || {})[f] || {}).url; return <td className="num">{v != null ? fmt(v) : '—'}{u && <div className="src"><a href={u} target="_blank" rel="noopener">fuente</a></div>}</td>; };
+  return <div id="results" className="grid" style={{ marginTop: 4 }}>
+    <RankingView ctx={ctx} title={n => `${fmtN(n)} empresas que cumplen · ${zona}`} empty={<>Todavía no hay empresas que cumplan en {zona}. Pulsa <b>Buscar empresas aquí</b>, arriba a la derecha del mapa.</>} />
+    {cands.length > 0 && <div className="card">
+      <div className="card-h"><h3>{fmtN(cands.length)} encontradas, pendientes de confirmar · {zona}</h3><span className="hint">El motor no pudo confirmar alguna cifra; cada dato lleva su enlace</span><div style={{ flex: 1 }} /><a href="#" className="small" onClick={e => { e.preventDefault(); setView('ajustes:motor'); }}>Revisar en el motor</a></div>
+      <div className="tw" style={{ maxHeight: 520, overflowY: 'auto', marginTop: 8 }}><table className="table">
+        <thead><tr><th>Empresa</th><th>Dónde apareció</th><th className="num">Ventas</th><th className="num">Empl.</th><th className="num">Fund.</th><th>Estado</th></tr></thead>
+        <tbody>{cands.slice(0, 150).map(k => <tr key={k.id}>
+          <td style={{ maxWidth: 260 }}><b>{k.razonSocial || k.nombre}</b>{k.web && <div><WebLink w={k.web} /></div>}<div className="xs muted">{[k.actividad, k.municipio, k.provincia].filter(Boolean).join(' · ')}</div></td>
+          <td className="small" style={{ maxWidth: 300 }}>{(k.origenes || []).slice(0, 3).map((o, i) => <div key={i} className="src">{o.url ? <a href={o.url} target="_blank" rel="noopener">{o.contexto || o.fuente || 'Fuente'}</a> : (o.contexto || o.fuente)}</div>)}</td>
+          <Fig k={k} f="ventas" fmt={fmtM} /><Fig k={k} f="empleados" fmt={v => v} /><Fig k={k} f="fundacion" fmt={v => v} />
+          <td><span className={'tag ' + EST[k.estado][1]}>{EST[k.estado][0]}</span>{k.motivo && <div className="xs muted">{k.motivo}</div>}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </div>}
+  </div>;
 }
 
 function SignalTags({ c }) {
@@ -1593,15 +1668,33 @@ function TemplatesEditor({ ctx }) {
 }
 
 // ---------- Pipeline ----------
+function PipelineHub({ ctx }) {
+  const { st, sub, setView } = ctx;
+  const [tab, setTab] = useState(sub || 'tablero');
+  useEffect(() => { if (sub) setTab(sub); }, [sub]);
+  if (!st.companies.length) return <div className="onb"><div>
+    <h2>El pipeline se llena solo</h2>
+    <p>Cuando el motor encuentra una empresa que cumple tus criterios (ventas, plantilla y antigüedad verificadas con su fuente), entra aquí en «Identificada». Si localiza a quien decide, pasa a «Investigada» con su contacto y el mensaje sugerido.</p>
+    <button className="btn btn-p" onClick={() => setView('explorar')}>Elegir una zona y buscar</button>
+  </div><div /></div>;
+  return <>
+    <div className="tabs" style={{ marginTop: 0, borderBottom: '1px solid var(--line)' }}>{[['tablero', 'Tablero'], ['hoy', 'Tareas de hoy'], ['decisores', 'Decisores'], ['activas', 'Secuencias']].map(([k, l]) => <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
+    {tab === 'tablero' && <PipelineView ctx={ctx} />}
+    {tab === 'hoy' && <TodayTasks ctx={ctx} />}
+    {tab === 'decisores' && <ContactsView ctx={ctx} />}
+    {tab === 'activas' && <ActiveSequences ctx={ctx} />}
+  </>;
+}
+
 function PipelineView({ ctx }) {
   const { companies, setStage, setOpenId, st } = ctx;
   const [over, setOver] = useState(null);
-  const [all, setAll] = useState(false);
-  const shown = companies.filter(c => all ? c.sc.eligible : (c.stage !== 'identificada' || st.enrollments[c.id] || c.sc.tier === 'A'));
+  const [all, setAll] = useState(true);
+  const shown = companies.filter(c => all ? (c.sc.eligible || c.stage !== 'identificada') : (c.stage !== 'identificada' || st.enrollments[c.id] || c.sc.tier === 'A'));
   const cols = C.STAGES.map(s => ({ ...s, items: shown.filter(c => c.stage === s.id).sort((a, b) => b.sc.score - a.sc.score) }));
   const conv = (a, b) => { const x = cols.slice(a).reduce((n, c) => n + c.items.length, 0) - cols[7].items.length; return x; };
   return <>
-    <div className="row"><label className="row small"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Mostrar todas las elegibles en «Identificada» (por defecto: sólo Tier A y empresas en curso)</label></div>
+    <div className="row"><label className="row small"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Mostrar todas las que cumplen en «Identificada» (si no, sólo Tier A)</label><span className="xs muted" style={{ marginLeft: 12 }}>Entran solas al cumplir los criterios · arrastra las tarjetas para avanzar · pulsa una para ver decisor y mensaje</span></div>
     <div className="grid g-4">
       <div className="card kpi"><div className="v">{cols[2].items.length + cols[3].items.length}</div><div className="l">En contacto / conversación</div></div>
       <div className="card kpi"><div className="v">{cols[4].items.length}</div><div className="l">Reuniones agendadas</div></div>
@@ -1731,10 +1824,13 @@ function SuccessionMethod() {
 // ---------- Fuentes y ajustes ----------
 function SettingsView({ ctx }) {
   const [tab, setTab] = useState(ctx.sub || 'criterios');
+  useEffect(() => { if (ctx.sub) setTab(ctx.sub); }, [ctx.sub]);
   return <>
-    <div className="tabs" style={{ marginTop: 0, borderBottom: '1px solid var(--line)' }}>{[['criterios', 'Criterios y scoring'], ['motor', 'Motor y fuentes'], ['datos', 'Datos, conexión y envío']].map(([k, l]) => <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
+    <div className="tabs" style={{ marginTop: 0, borderBottom: '1px solid var(--line)' }}>{[['criterios', 'Criterios y scoring'], ['motor', 'Motor'], ['fuentes', 'Fuentes'], ['mensajes', 'Mensajes'], ['datos', 'Datos, conexión y envío']].map(([k, l]) => <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
     {tab === 'criterios' && <CriteriaView ctx={ctx} />}
-    {tab === 'motor' && <><MotorSettingsCard ctx={ctx} /><SourceFamiliesCard ctx={ctx} /></>}
+    {tab === 'motor' && <><EngineView ctx={ctx} /><MotorSettingsCard ctx={ctx} /></>}
+    {tab === 'fuentes' && <SourceFamiliesCard ctx={ctx} />}
+    {tab === 'mensajes' && <TemplatesEditor ctx={ctx} />}
     {tab === 'datos' && <SourcesView ctx={ctx} />}
   </>;
 }

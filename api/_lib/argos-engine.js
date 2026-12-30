@@ -18,6 +18,15 @@ const GEO = require('../../argos/data/provinces.json');
 // en las mayores, cada sector. Ver SRC.autoPlan.
 const planFor = motor => SRC.autoPlan(DIRCE, GEO.provinces, CATALOG.SECTORS, motor);
 
+// Provincia por nombre (para búsquedas de ámbito nacional).
+const plain = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '');
+const PROV_ALIAS = { coruna: '15', lacoruna: '15', acoruna: '15', bizkaia: '48', gipuzkoa: '20', araba: '01', alava: '01', arabaalava: '01', balears: '07', illesbalears: '07', baleares: '07', alacant: '03', castello: '12', girona: '17', lleida: '25', ourense: '32' };
+function provinceIdOf(name) {
+  const n = plain(String(name).split(/[\/(,]/)[0]);
+  const p = GEO.provinces.find(x => plain(x.name) === n);
+  return p ? p.id : (PROV_ALIAS[n] || '');
+}
+
 const now = () => new Date().toISOString();
 const hash = s => crypto.createHash('sha1').update(s).digest('hex').slice(0, 12);
 
@@ -40,10 +49,24 @@ function recordRun(engine, run) {
   engine.pasadas = engine.pasadas.slice(0, 60);
 }
 
+// Búsqueda de una zona concreta (la que el usuario mira en el mapa): usa la
+// unidad del plan si existe y, si no, una equivalente con el mismo id, de
+// modo que el plan la da por hecha y no la repite.
+function unitFor(motor, provinciaId, sectorId) {
+  const id = 'auto-' + (provinciaId || 'es') + '-' + (sectorId || 'todos');
+  const found = planFor(motor).find(u => u.id === id);
+  if (found) return found;
+  const p = GEO.provinces.find(x => x.id === provinciaId);
+  const sc = CATALOG.SECTORS.find(x => x.id === sectorId);
+  if (provinciaId && !p) throw new Error('Provincia desconocida');
+  if (sectorId && !sc) throw new Error('Sector desconocido');
+  return { id, provinciaId: p ? p.id : '', provinciaNombre: p ? p.name : '', ccaa: p ? p.ccaa : '', sectorId: sc ? sc.id : '', sectorNombre: sc ? sc.label : '', universo: p ? SRC.universoDe(DIRCE, p.id) : 0, frecuenciaDias: Number(motor.repetirDias) || 120, activo: true, fase: 3 };
+}
+
 // --- 1. Cosecha ---------------------------------------------------------------
-async function harvestSegment(segId) {
+async function harvestSegment(segIdOrUnit) {
   const { motor, config, engine } = await context();
-  const seg = planFor(motor).find(s => s.id === segId);
+  const seg = typeof segIdOrUnit === 'object' ? segIdOrUnit : planFor(motor).find(s => s.id === segIdOrUnit);
   if (!seg) throw new Error('Segmento no encontrado');
   const [companies, candidates] = await Promise.all([store.listCompanies(), store.listCandidates()]);
   const idx = SRC.buildIndex([companies]);
@@ -102,7 +125,16 @@ async function harvestSegment(segId) {
   recordRun(engine, { tipo: 'cosecha', segmento: seg.id, encontradas: (res.candidatas || []).length, nuevas: nuevas.length, masEvidencia: actualizadas.length, fuentesNuevas, consultas: (res.consultas || []).slice(0, 20), urls: (res.fuentesConsultadas || []).length });
   await store.setEngine(engine);
   await store.appendLog({ tipo: 'motor', detalle: `Cosecha ${seg.sectorNombre || ''} · ${seg.provinciaNombre || 'España'}: ${nuevas.length} nuevas` });
-  return { nuevas: nuevas.length, masEvidencia: actualizadas.length, fuentesNuevas, advertencias: res.advertencias || [] };
+  return { nuevas: nuevas.length, masEvidencia: actualizadas.length, fuentesNuevas, encontradas: (res.candidatas || []).length, ids: nuevas.map(k => k.id), advertencias: res.advertencias || [] };
+}
+
+async function searchArea(provinciaId, sectorId) {
+  const { motor } = await context();
+  const u = unitFor(motor, provinciaId, sectorId);
+  const r = await harvestSegment(u);
+  // También las candidatas de esta zona que quedaron pendientes en pasadas anteriores.
+  const pend = (await store.listCandidates()).filter(k => k.estado === 'pendiente' && k.segmento === u.id).map(k => k.id);
+  return { ...r, segmento: u.id, provincia: u.provinciaNombre, sector: u.sectorNombre, pendientes: [...new Set([...r.ids, ...pend])] };
 }
 
 // --- 2. Verificación ---------------------------------------------------------
@@ -141,6 +173,7 @@ async function verifyPending(ids) {
     if (k.estado === 'apta') {
       aptas++;
       if (motor.autoAlta && !v.grupo) {
+        if (!k.provinciaId && k.provincia) k.provinciaId = provinceIdOf(k.provincia);
         altas.push(SRC.candidateToCompany(k));
         k.estado = 'aceptada'; k.aceptadaEn = now(); k.companyId = k.id;
       }
@@ -152,7 +185,7 @@ async function verifyPending(ids) {
   recordRun(engine, { tipo: 'verificacion', verificadas: batch.length, aptas, altas: altas.length });
   await store.setEngine(engine);
   await store.appendLog({ tipo: 'motor', detalle: `Verificación: ${batch.length} revisadas, ${aptas} cumplen, ${altas.length} al radar` });
-  return { verificadas: batch.length, aptas, altas: altas.length, advertencias: res.advertencias || [] };
+  return { verificadas: batch.length, aptas, altas: altas.length, empresas: altas.map(c => ({ id: c.id, name: c.name, cif: c.cif, web: c.web, municipio: c.municipio, provinciaNombre: c.provinciaNombre, sectorNombre: c.sectorNombre })), advertencias: res.advertencias || [] };
 }
 
 // --- 3. Vigilancia -------------------------------------------------------------
@@ -246,4 +279,4 @@ async function runScheduled(deadline) {
   return { activo: true, done };
 }
 
-module.exports = { harvestSegment, verifyPending, watchCompanies, runScheduled, step, applyWatch, planFor };
+module.exports = { searchArea, unitFor, harvestSegment, verifyPending, watchCompanies, runScheduled, step, applyWatch, planFor };

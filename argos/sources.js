@@ -23,9 +23,10 @@
 //      (BORME y prensa desde la última revisión); los cambios quedan como
 //      eventos con URL y alimentan los hechos de sucesión.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.ArgosSources = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./catalog.js'));
+  else root.ArgosSources = factory(root.ArgosCatalog);
+})(typeof self !== 'undefined' ? self : this, function (CATALOG) {
+  var sectorDeCnae = function (c) { return c && CATALOG && CATALOG.sectorOfCnae ? CATALOG.sectorOfCnae(c) : null; };
   'use strict';
 
   // aporta: candidatas (empresas nuevas) · cifras (ventas, empleados, año) ·
@@ -376,7 +377,7 @@
     });
     return {
       id: k.id, name: k.nombre, cif: k.cif || '', web: k.web || '', municipio: k.municipio || '',
-      provincia: provinciaId || k.provinciaId || '', provinciaNombre: k.provincia || '', sector: sectorId || k.sectorId || 'servicios_empresa',
+      provincia: provinciaId || k.provinciaId || '', provinciaNombre: k.provincia || '', sector: sectorId || k.sectorId || sectorDeCnae(k.cnae) || 'servicios_empresa', cnae: k.cnae || '', actividad: k.actividad || '',
       fundacion: k.fundacion != null ? k.fundacion : null, ventas: k.ventas != null ? k.ventas : null, ventasAnio: k.ventasAnio || null, empleados: k.empleados != null ? k.empleados : null,
       telefono: k.telefono || '', signals: k.administrador ? { administradorPrincipal: k.administrador } : {}, decisionMakers: [],
       fuentes: fuentes, origen: 'motor', segmento: k.segmento || null, altaEn: new Date().toISOString()
