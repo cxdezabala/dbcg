@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Argos — Radar de PyMEs · DBCG</title>
-<meta name="claude:search" content="Panel de prospección comercial de PyMEs españolas con un atlas por provincia, ranking por scoring editable, fichas de empresa, decisores, secuencias de mensajes y pipeline tipo kanban. Interfaz de dashboard con barra lateral oscura y mapa coroplético morado. Similar a un CRM o herramienta de lead generation.">
+<meta name="claude:search" content="Panel de prospección comercial de PyMEs españolas: atlas por provincia, ranking por scoring editable, fichas de empresa con sucesión y fuentes, motor de búsqueda en fuentes públicas, secuencias de mensajes y pipeline tipo kanban. Diseño minimalista en blanco y neutros cálidos con tipografía Archivo y un único acento rojo; mapa coroplético en grises. Similar a un CRM o herramienta de lead generation.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="vendor/react-18.3.1.production.min.js"></script>
 <script src="vendor/react-dom-18.3.1.production.min.js"></script>
 <script src="vendor/babel-standalone-7.23.5.min.js"></script>
@@ -16,121 +16,247 @@
 <script src="argos/catalog.js"></script>
 <script src="argos/sources.js"></script>
 <style>
+/* Argos · identidad DBCG (Archivo, neutros cálidos, rojo como único acento). */
 :root{
-  --bg:#f5f6fb;--surface:#fff;--text:#14152b;--muted:#5b6178;--faint:#9aa0b9;
-  --accent:#4b40d8;--accent-600:#4335c6;--accent-50:#f6f5ff;--accent-100:#f1efff;--accent-200:#e2ddff;
-  --line:#e7e9f2;--line-2:#eceef6;--neutral-100:#f7f8fc;
-  --good:#1f7a4d;--good-bg:#e7f6ee;--warn:#9a5b00;--warn-bg:#fff4e0;--bad:#b42318;--bad-bg:#fdecea;
-  --r-sm:8px;--r-md:12px;--r-lg:16px;
-  --sh-sm:0 1px 2px rgba(20,21,43,.05);--sh-md:0 4px 16px rgba(20,21,43,.07);--sh-lg:0 18px 48px rgba(20,21,43,.14);
-  --font:"Plus Jakarta Sans",system-ui,sans-serif;
+  color-scheme:light dark;
+  --bg:light-dark(#ffffff,#161514);
+  --side:light-dark(#f3f2f2,#1b1a19);
+  --surface:light-dark(#ffffff,#1f1d1c);
+  --sunk:light-dark(#f7f6f6,#242221);
+  --text:light-dark(#201e1d,#f1efee);
+  --muted:light-dark(#67625f,#aaa4a1);
+  --faint:light-dark(#8f8a88,#837d7a);
+  --line:light-dark(#e4e0df,#34312f);
+  --line-2:light-dark(#eeebea,#2a2827);
+  --accent:light-dark(#ec3013,#ff5b3d);
+  --accent-ink:light-dark(#ae1800,#ff8b72);
+  --accent-50:light-dark(#fff3f0,#33160f);
+  --good:light-dark(#2d6a3e,#7fc493);--good-bg:light-dark(#edf5ef,#16261b);
+  --warn:light-dark(#87560a,#e6b866);--warn-bg:light-dark(#fbf4e6,#2b2213);
+  --bad:light-dark(#ae1800,#ff8b72);--bad-bg:light-dark(#fff3f0,#33160f);
+  --m0:light-dark(#f0edec,#262423);--m1:light-dark(#e2dcda,#3a3634);--m2:light-dark(#c8c0bd,#57514e);--m3:light-dark(#a1978f,#7f7772);--m4:light-dark(#766d69,#a9a19c);--m5:light-dark(#4a4441,#d2ccc8);--m6:light-dark(#201e1d,#f6f3f1);
+  /* alias usados en estilos en línea */
+  --accent-600:var(--accent-ink);--accent-100:var(--accent-50);--accent-200:var(--line);--neutral-100:var(--sunk);
+  --r:6px;--sh:0 12px 40px rgb(0 0 0 / .14);
+  --font:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
 }
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
-body{font-family:var(--font);font-size:14px;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased}
-h1,h2,h3,h4{margin:0;letter-spacing:-.01em}
-a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
-button{font-family:inherit;cursor:pointer}
-input,select,textarea{font-family:inherit;font-size:14px}
-.app{display:grid;grid-template-columns:232px 1fr;height:100vh}
-.side{background:#14152b;color:#d6d8ea;display:flex;flex-direction:column;padding:18px 12px;gap:4px;overflow:auto}
-.brand{display:flex;align-items:center;gap:10px;padding:4px 10px 18px}
-.brand-mark{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#6f5fe8,#d1345b);display:grid;place-items:center;color:#fff;font-weight:800}
-.brand b{color:#fff;font-size:16px;display:block}.brand span{font-size:11.5px;color:#9aa0c9}
-.nav{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;color:#c9cbe0;background:none;border:0;text-align:left;font-size:13.5px;font-weight:600}
-.nav:hover{background:rgba(255,255,255,.06);color:#fff}
-.nav.on{background:rgba(111,95,232,.28);color:#fff}
-.nav .ico{width:18px;text-align:center;opacity:.9}
-.nav .cnt{margin-left:auto;font-size:11px;background:rgba(255,255,255,.12);padding:1px 7px;border-radius:99px}
-.side-foot{margin-top:auto;font-size:11.5px;color:#9aa0c9;padding:10px;border-top:1px solid rgba(255,255,255,.08)}
+body{font-family:var(--font);font-size:14.5px;line-height:1.45;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;overflow-x:clip}
+h1,h2,h3,h4{margin:0;font-weight:700;letter-spacing:-.01em}
+a{color:var(--text);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}a:hover{color:var(--accent-ink);text-decoration-color:currentColor}
+button{font-family:inherit;cursor:pointer;color:inherit}
+input,select,textarea{font-family:inherit;font-size:14px;color:var(--text)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input[type=checkbox],input[type=radio],input[type=range]{accent-color:var(--text);width:16px;height:16px}
+input[type=range]{width:100%}
+
+/* Estructura */
+.app{display:grid;grid-template-columns:220px minmax(0,1fr);height:100%}
+.side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:22px 14px 16px;gap:1px;overflow:auto}
+.brand{padding:0 10px 22px}
+.brand b{display:block;font-size:20px;font-weight:800;letter-spacing:-.02em}
+.brand span{font-size:13px;color:var(--muted)}
+.nav-g{font-size:12.5px;color:var(--faint);padding:16px 10px 6px}
+.nav{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:var(--r);color:var(--muted);background:none;border:0;text-align:left;font-size:14px;font-weight:500;width:100%;position:relative}
+.nav:hover{color:var(--text);background:light-dark(rgb(0 0 0/.04),rgb(255 255 255/.05))}
+.nav.on{color:var(--text);font-weight:700;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.nav.on::before{content:"";position:absolute;left:-14px;top:9px;bottom:9px;width:3px;background:var(--accent);border-radius:0 2px 2px 0}
+.nav .cnt{margin-left:auto;font-size:12px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.nav .cnt.hot{color:var(--accent-ink)}
+.side-foot{margin-top:auto;font-size:13px;color:var(--muted);padding:14px 10px 0;border-top:1px solid var(--line);line-height:1.5}
+.side-foot .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--faint);margin-right:6px;vertical-align:1px}
+.side-foot .dot.on{background:var(--good)}
 .main{overflow:auto;display:flex;flex-direction:column;min-width:0}
-.top{display:flex;align-items:center;gap:12px;padding:16px 26px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.85);backdrop-filter:blur(8px);position:sticky;top:0;z-index:5}
-.top h1{font-size:19px}.top .sub{color:var(--muted);font-size:12.5px}
+.top{display:flex;align-items:flex-end;gap:16px;padding:26px 32px 18px;background:var(--bg);position:sticky;top:0;z-index:5;border-bottom:1px solid var(--line)}
+.top h1{font-size:26px;line-height:1.1;letter-spacing:-.02em}
+.top .sub{color:var(--muted);font-size:14px;margin-top:4px;max-width:70ch}
 .top .grow{flex:1}
-.content{padding:22px 26px 40px;display:flex;flex-direction:column;gap:18px}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-sm)}
-.card-h{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line-2)}
-.card-h h3{font-size:14.5px}.card-h .hint{color:var(--muted);font-size:12px}
-.card-b{padding:16px 18px}
-.grid{display:grid;gap:18px}
-.g-atlas{grid-template-columns:260px minmax(0,1fr) 340px}
-.g-2{grid-template-columns:1fr 1fr}.g-3{grid-template-columns:repeat(3,1fr)}.g-4{grid-template-columns:repeat(4,1fr)}
-@media (max-width:1280px){.g-atlas{grid-template-columns:240px 1fr}.g-atlas>.col-r{grid-column:1/-1}}
-@media (max-width:900px){.app{grid-template-columns:1fr}.side{display:none}.g-atlas,.g-2,.g-3,.g-4{grid-template-columns:1fr}}
-.btn{display:inline-flex;align-items:center;gap:7px;border-radius:9px;padding:8px 14px;font-weight:600;font-size:13px;border:1px solid transparent;white-space:nowrap}
-.btn-p{background:var(--accent);color:#fff}.btn-p:hover{background:var(--accent-600)}
-.btn-s{background:#fff;border-color:var(--line);color:var(--text)}.btn-s:hover{border-color:#c6bdfb}
-.btn-g{background:none;color:var(--accent);padding:6px 8px}
-.btn-sm{padding:5px 10px;font-size:12px}
-.btn:disabled{opacity:.5;cursor:not-allowed}
-.input,.select,textarea.input{width:100%;border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:#fff;color:var(--text)}
-.input:focus,.select:focus{outline:2px solid var(--accent-200);border-color:var(--accent)}
-textarea.input{resize:vertical;min-height:90px;line-height:1.5}
-label.lbl{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:0 0 5px}
-.field{margin-bottom:12px}
+.top .search{width:240px}
+.mnav{display:none}
+.content{padding:24px 32px 56px;display:flex;flex-direction:column;gap:24px;max-width:1480px;width:100%}
+
+/* Filtros en línea */
+.fbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 32px;border-bottom:1px solid var(--line);background:var(--bg)}
+.fbar .select{width:auto;min-width:0;max-width:200px;padding:6px 28px 6px 10px;font-size:13.5px;height:34px}
+.fbar .seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;height:34px}
+.fbar .seg button{border:0;background:none;padding:0 11px;font-size:13.5px;color:var(--muted);border-right:1px solid var(--line)}
+.fbar .seg button:last-child{border-right:0}
+.fbar .seg button.on{background:var(--text);color:var(--bg);font-weight:600}
+.fbar .tgl{display:inline-flex;align-items:center;gap:7px;font-size:13.5px;color:var(--muted);height:34px;padding:0 4px}
+.fbar .clear{font-size:13.5px;color:var(--accent-ink);background:none;border:0;padding:0 6px;height:34px}
+.fbar details{position:relative}
+.fbar summary{list-style:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:var(--r);padding:0 10px;height:34px;font-size:13.5px;cursor:pointer;color:var(--text)}
+.fbar summary::-webkit-details-marker{display:none}
+.fbar summary::after{content:"";width:6px;height:6px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg) translate(-2px,-2px);margin-left:4px}
+.fbar .pop{position:absolute;top:40px;left:0;z-index:8;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);padding:8px;width:290px;display:grid;gap:2px}
+.fbar .pop label{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:4px;font-size:13.5px}
+.fbar .pop label:hover{background:var(--sunk)}
+
+/* Superficies */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);min-width:0}
+.card-h{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;padding:16px 20px 0}
+.card-h h3{font-size:15.5px}.card-h .hint{color:var(--muted);font-size:13px}
+.card-b{padding:14px 20px 18px}
+.grid{display:grid;gap:24px}
+.grid>*{min-width:0}
+.g-atlas{grid-template-columns:minmax(0,1fr) 360px}
+.g-2{grid-template-columns:1fr 1fr}.g-3{grid-template-columns:repeat(3,minmax(0,1fr))}.g-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+
+/* Cifras: sin cajas, separadas por filetes */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));border-top:2px solid var(--text);border-bottom:1px solid var(--line)}
+.kpis>div{padding:16px 20px 16px 0;border-right:1px solid var(--line);margin-right:20px}
+.kpis>div:last-child{border-right:0}
+.kpis .v{font-size:34px;font-weight:700;letter-spacing:-.03em;line-height:1.05;font-variant-numeric:tabular-nums}
+.kpis .v.acc{color:var(--accent-ink)}
+.kpis .l{font-size:13px;color:var(--muted);margin-top:6px}
+.kpi{padding:14px 18px}.kpi .v{font-size:24px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.kpi .l{font-size:13px;color:var(--muted);margin-top:2px}
+
+/* Controles */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:var(--r);padding:0 14px;height:36px;font-weight:600;font-size:14px;border:1px solid transparent;white-space:nowrap;background:none}
+.btn-p{background:var(--text);color:var(--bg)}.btn-p:hover:not(:disabled){background:var(--accent-ink)}
+.btn-s{background:var(--surface);border-color:var(--line);color:var(--text)}.btn-s:hover:not(:disabled){border-color:var(--text)}
+.btn-g{color:var(--muted);padding:0 8px}.btn-g:hover:not(:disabled){color:var(--text)}
+.btn-sm{height:30px;padding:0 10px;font-size:13px}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.input,.select,textarea.input{width:100%;border:1px solid var(--line);border-radius:var(--r);padding:0 11px;height:38px;background:var(--surface);color:var(--text)}
+.select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px;background-repeat:no-repeat;padding-right:30px}
+.input:hover,.select:hover{border-color:var(--faint)}
+.input:focus,.select:focus,textarea.input:focus{outline:none;border-color:var(--text);box-shadow:0 0 0 3px light-dark(rgb(32 30 29/.08),rgb(255 255 255/.08))}
+textarea.input{resize:vertical;min-height:96px;line-height:1.55;padding:10px 11px;height:auto}
+label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:0 0 6px}
+.field{margin-bottom:14px}
 .row{display:flex;gap:8px;align-items:center}.wrap{flex-wrap:wrap}
-.muted{color:var(--muted)}.faint{color:var(--faint)}.small{font-size:12px}.xs{font-size:11px}
-.tag{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;border-radius:99px;padding:2px 8px;background:var(--line-2);color:var(--muted);white-space:nowrap}
-.tag.acc{background:var(--accent-100);color:var(--accent-600)}
-.tag.good{background:var(--good-bg);color:var(--good)}.tag.warn{background:var(--warn-bg);color:var(--warn)}.tag.bad{background:var(--bad-bg);color:var(--bad)}
-.tier{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:7px;font-weight:800;font-size:12px}
-.tier-A{background:#2a2278;color:#fff}.tier-B{background:#9b8ff4;color:#14152b}.tier-C{background:#e2ddff;color:#3a2ea8}.tier-x{background:var(--line-2);color:var(--faint)}
-.kpi{padding:14px 16px}.kpi .v{font-size:24px;font-weight:800;letter-spacing:-.02em}.kpi .l{font-size:12px;color:var(--muted);margin-top:2px}
+.muted{color:var(--muted)}.faint{color:var(--faint)}.small{font-size:13px}.xs{font-size:12.5px}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;border-radius:4px;padding:2px 7px;background:var(--sunk);color:var(--muted);white-space:nowrap;border:1px solid var(--line-2)}
+.tag.acc{background:var(--accent-50);color:var(--accent-ink);border-color:transparent}
+.tag.good{background:var(--good-bg);color:var(--good);border-color:transparent}.tag.warn{background:var(--warn-bg);color:var(--warn);border-color:transparent}.tag.bad{background:var(--bad-bg);color:var(--bad);border-color:transparent}
+.tier{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:4px;font-weight:700;font-size:12.5px}
+.tier-A{background:var(--text);color:var(--bg)}.tier-B{box-shadow:inset 0 0 0 1.5px var(--text);color:var(--text)}.tier-C{background:var(--sunk);color:var(--muted)}.tier-x{color:var(--faint)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:4px 10px;font-size:12px;font-weight:600;color:var(--muted)}
-.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
-.table{width:100%;border-collapse:collapse;font-size:13px}
-.table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--faint);font-weight:700;padding:9px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;cursor:pointer;user-select:none}
-.table td{padding:9px 10px;border-bottom:1px solid var(--line-2);vertical-align:middle}
-.table tr.click:hover td{background:var(--accent-50);cursor:pointer}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:var(--r);padding:0 11px;height:32px;font-size:13px;font-weight:500;color:var(--muted)}
+.chip:hover{color:var(--text);border-color:var(--faint)}
+.chip.on{background:var(--text);border-color:var(--text);color:var(--bg)}
+
+/* Tablas */
+.tw{overflow-x:auto}
+.table{width:100%;border-collapse:collapse;font-size:14px}
+.table th{text-align:left;font-size:13px;color:var(--muted);font-weight:500;padding:10px 12px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface);cursor:pointer;user-select:none;white-space:nowrap;z-index:1}
+.table td{padding:11px 12px;border-bottom:1px solid var(--line-2);vertical-align:middle}
+.table tr:last-child td{border-bottom:0}
+.table tr.click:hover td{background:var(--sunk);cursor:pointer}
 .num{text-align:right;font-variant-numeric:tabular-nums}
-.bar{height:8px;border-radius:4px;background:var(--line-2);overflow:hidden}
-.bar>i{display:block;height:100%;border-radius:4px;background:var(--accent)}
-.hbar{display:grid;grid-template-columns:150px 1fr 44px;gap:10px;align-items:center;padding:5px 0;font-size:12.5px;border-radius:6px}
-.hbar:hover{background:var(--neutral-100)}
-.hbar .track{height:14px;background:var(--neutral-100);border-radius:0 4px 4px 0}
-.hbar .fill{height:100%;background:#6f5fe8;border-radius:0 4px 4px 0}
+
+/* Barras y mapa */
+.bar{height:6px;border-radius:3px;background:var(--line-2);overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:3px;background:var(--text)}
+.hbar{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) 40px;gap:12px;align-items:center;padding:6px 4px;font-size:13.5px;border-radius:4px}
+.hbar:hover{background:var(--sunk)}
+.hbar .track{height:8px;background:var(--line-2);border-radius:2px}
+.hbar .fill{height:100%;background:var(--m4);border-radius:2px}
+.hbar.on .fill{background:var(--accent)}
 .map-wrap{position:relative}
-.map-wrap svg{width:100%;height:auto;display:block}
-.prov{stroke:#fff;stroke-width:.8;transition:opacity .12s}
-.prov:hover{stroke:#14152b;stroke-width:1.6}
-.prov.sel{stroke:#d1345b;stroke-width:2.2}
-.tooltip{position:absolute;pointer-events:none;background:#14152b;color:#fff;padding:9px 11px;border-radius:9px;font-size:12px;box-shadow:var(--sh-lg);min-width:170px;z-index:3}
-.tooltip b{display:block;font-size:13px;margin-bottom:3px}
-.legend{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--muted)}
-.legend i{display:inline-block;width:26px;height:10px}
-.drawer-bg{position:fixed;inset:0;background:rgba(20,21,43,.35);z-index:20;display:flex;justify-content:flex-end}
-.drawer{width:min(760px,100%);height:100%;background:var(--bg);overflow:auto;box-shadow:var(--sh-lg);display:flex;flex-direction:column}
-.drawer-h{background:#fff;padding:18px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
-.tabs{display:flex;gap:2px;margin-top:14px}
-.pipeline-steps{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.pstep{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fbfaff}.pstep b{display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:4px}.pstep b span{width:20px;height:20px;border-radius:50%;background:var(--accent);color:#fff;display:inline-grid;place-items:center;font-size:11px}
-@media(max-width:900px){.pipeline-steps{grid-template-columns:1fr 1fr}}
-.tab{background:none;border:0;padding:8px 12px;border-radius:8px;font-weight:600;color:var(--muted);font-size:13px}
-.tab.on{background:var(--accent-100);color:var(--accent-600)}
-.modal-bg{position:fixed;inset:0;background:rgba(20,21,43,.45);z-index:30;display:grid;place-items:center;padding:20px}
-.modal{background:#fff;border-radius:var(--r-lg);width:min(560px,100%);max-height:90vh;overflow:auto;box-shadow:var(--sh-lg)}
-.banner{border-radius:var(--r-md);padding:11px 14px;font-size:12.5px;line-height:1.5;display:flex;gap:10px}
-.banner.info{background:var(--accent-50);border:1px solid var(--accent-200);color:#2a2278}
-.banner.warn{background:var(--warn-bg);border:1px solid #f5d9a8;color:#6b4100}
-.kanban{display:grid;grid-template-columns:repeat(8,minmax(200px,1fr));gap:12px;overflow:auto;padding-bottom:8px}
-.col{background:var(--neutral-100);border:1px solid var(--line);border-radius:var(--r-md);min-height:300px;display:flex;flex-direction:column}
+.map-wrap svg{width:100%;height:auto;display:block;max-height:calc(100vh - 330px);min-height:280px}
+.prov{stroke:var(--surface);stroke-width:.9;transition:fill .15s}
+.prov:hover{stroke:var(--text);stroke-width:1.4}
+.prov.sel{stroke:var(--accent);stroke-width:2.4}
+.tooltip{position:absolute;pointer-events:none;background:var(--text);color:var(--bg);padding:10px 12px;border-radius:var(--r);font-size:13px;box-shadow:var(--sh);min-width:180px;z-index:3;line-height:1.5}
+.tooltip b{display:block;font-size:14px}
+.legend{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.legend i{display:inline-block;width:28px;height:8px}
+
+/* Ficha lateral */
+.drawer-bg{position:fixed;inset:0;background:rgb(20 18 17/.32);z-index:20;display:flex;justify-content:flex-end}
+.drawer{width:min(780px,100%);height:100%;background:var(--bg);overflow:auto;box-shadow:var(--sh);display:flex;flex-direction:column;border-left:1px solid var(--line)}
+.drawer-h{background:var(--bg);padding:22px 26px 0;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
+.tabs{display:flex;gap:18px;margin-top:16px;overflow-x:auto}
+.tab{background:none;border:0;padding:10px 0 12px;font-weight:500;color:var(--muted);font-size:14px;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--text);font-weight:700;border-bottom-color:var(--accent)}
+.score-big{font-size:36px;font-weight:700;letter-spacing:-.03em;line-height:1}
+
+/* Motor */
+.pipeline-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:2px solid var(--text)}
+.pstep{padding:14px 16px 14px 0;margin-right:16px;border-right:1px solid var(--line)}
+.pstep:last-child{border-right:0}
+.pstep b{display:flex;align-items:baseline;gap:8px;font-size:14.5px;margin-bottom:4px}
+.pstep b span{font-size:13px;color:var(--accent-ink);font-weight:700}
+
+/* Avisos, modales, kanban, pasos */
+.modal-bg{position:fixed;inset:0;background:rgb(20 18 17/.4);z-index:30;display:grid;place-items:center;padding:20px}
+.modal{background:var(--surface);border-radius:var(--r);width:min(560px,100%);max-height:90vh;overflow:auto;box-shadow:var(--sh);border:1px solid var(--line)}
+.banner{border-radius:var(--r);padding:12px 14px;font-size:13.5px;line-height:1.55;display:flex;gap:10px;border:1px solid var(--line);background:var(--sunk);color:var(--text)}
+.banner>span:first-child{display:none}
+.banner.info{border-left:3px solid var(--text)}
+.banner.warn{background:var(--warn-bg);border-color:transparent;color:var(--warn)}
+.banner.warn b{color:inherit}
+.kanban{display:grid;grid-template-columns:repeat(8,minmax(210px,1fr));gap:12px;overflow:auto;padding-bottom:8px}
+.col{background:var(--sunk);border-radius:var(--r);min-height:320px;display:flex;flex-direction:column}
 .col.over{outline:2px dashed var(--accent)}
-.col-h{padding:10px 12px;font-weight:700;font-size:12.5px;display:flex;justify-content:space-between;border-bottom:1px solid var(--line)}
-.kcard{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin:8px 8px 0;font-size:12.5px;cursor:grab;box-shadow:var(--sh-sm)}
-.kcard:hover{border-color:#c6bdfb}
-.step{display:grid;grid-template-columns:28px 1fr auto;gap:10px;padding:10px 0;border-bottom:1px solid var(--line-2);align-items:start}
-.step .dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--line-2);color:var(--muted)}
-.step .dot.done{background:var(--good-bg);color:var(--good)}
-.step .dot.due{background:var(--accent);color:#fff}
-pre.msg{white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.55;background:var(--neutral-100);border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0 0;max-height:320px;overflow:auto}
-.empty{padding:30px;text-align:center;color:var(--muted)}
+.col-h{padding:12px 12px 8px;font-weight:600;font-size:13.5px;display:flex;justify-content:space-between;color:var(--muted)}
+.kcard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 11px;margin:0 8px 8px;font-size:13.5px;cursor:grab}
+.kcard:hover{border-color:var(--faint)}
+.step{display:grid;grid-template-columns:28px 1fr auto;gap:12px;padding:12px 0;border-bottom:1px solid var(--line-2);align-items:start}
+.step .dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:12.5px;font-weight:700;box-shadow:inset 0 0 0 1px var(--line);color:var(--muted)}
+.step .dot.done{background:var(--good-bg);color:var(--good);box-shadow:none}
+.step .dot.due{background:var(--text);color:var(--bg);box-shadow:none}
+pre.msg{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.6;background:var(--sunk);border-radius:var(--r);padding:14px;margin:8px 0 0;max-height:340px;overflow:auto}
+.empty{padding:32px;text-align:center;color:var(--muted)}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
-.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#14152b;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:50;box-shadow:var(--sh-lg)}
-.score-big{font-size:34px;font-weight:800;letter-spacing:-.03em}
-.src{font-size:11.5px;color:var(--muted);word-break:break-all}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:11px 18px;border-radius:var(--r);font-size:14px;z-index:50;box-shadow:var(--sh)}
+.src{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
 .sl{display:grid;grid-template-columns:1fr 90px;gap:10px;align-items:center}
-input[type=range]{accent-color:var(--accent);width:100%}
+
+/* Estado vacío */
+.onb{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:40px;align-items:center;padding:28px 0 8px;border-top:2px solid var(--text)}
+.onb h2{font-size:clamp(26px,3vw,36px);line-height:1.08;letter-spacing:-.025em;max-width:18ch}
+.onb p{font-size:16px;color:var(--muted);max-width:56ch;margin:14px 0 22px}
+.onb ol{list-style:none;margin:0;padding:0;display:grid;gap:0}
+.onb li{display:grid;grid-template-columns:28px 1fr auto;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.onb li b{font-size:15px}.onb li span{color:var(--muted);font-size:13.5px}
+.onb li>i{font-style:normal;font-weight:700;color:var(--accent-ink)}
+
+@media (max-width:1180px){.g-atlas{grid-template-columns:1fr}.g-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){
+  .app{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  .side{display:none}
+  .mnav{display:flex;gap:4px;overflow-x:auto;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--side)}
+  .mnav .nav{width:auto;white-space:nowrap;padding:8px 12px}
+  .mnav .nav.on::before{display:none}
+  .top{padding:18px 16px 14px;flex-wrap:wrap;position:static}
+  .top .search{width:100%}
+  .fbar{padding:10px 16px}
+  .content{padding:18px 16px 48px}
+  .g-2,.g-3,.g-4,.pipeline-steps,.onb{grid-template-columns:1fr}
+  .pstep{border-right:0;border-bottom:1px solid var(--line);margin-right:0}
+  .btn{height:44px}.btn-sm{height:38px}
+  .input,.select{height:44px;font-size:16px}
+  .kpis .v{font-size:28px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+#root{height:100%}
+.table td.num{white-space:nowrap}
+input[type=file]{font-size:14px;color:var(--muted)}
+input[type=file]::file-selector-button{font:600 14px var(--font);height:36px;padding:0 14px;margin-right:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);color:var(--text);cursor:pointer}
+.card-b{overflow-x:auto}
+.tabs .tab{flex:none}
+.card.kpi{border:0;border-radius:0;border-top:2px solid var(--text);background:none;padding:12px 0 4px}
+.card.kpi .v{font-size:28px;letter-spacing:-.025em}
+.ftoggle{display:none}
+.fbar .select{max-width:165px;font-size:13px;padding-right:26px}.fbar summary,.fbar .tgl,.fbar .seg button{font-size:13px}.fbar .seg button{padding:0 9px}.fbar{gap:6px}
+@media (max-width:900px){
+  .app{display:block;height:auto}.main{overflow:visible}
+  .ftoggle{display:inline-flex}
+  .fbar>*:not(.ftoggle){display:none}
+  .fbar.open>*{display:inline-flex}
+  .fbar.open>details{display:block}
+  .kpis{grid-template-columns:1fr 1fr}
+  .kpis>div{border-right:0;margin-right:0;border-bottom:1px solid var(--line);padding-right:12px}
+  .card.kpi .v{font-size:24px}
+}
 </style>
 </head>
 <body>
@@ -150,7 +276,7 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const SECTOR = Object.fromEntries(C.SECTORS.map(s => [s.id, s]));
 const SERVICE = Object.fromEntries(C.SERVICES.map(s => [s.id, s]));
 const STAGE = Object.fromEntries(C.STAGES.map(s => [s.id, s]));
-const SEQ = ['#f1efff', '#c6bdfb', '#9b8ff4', '#6f5fe8', '#4335c6', '#2a2278'];
+const SEQ = ['var(--m1)', 'var(--m2)', 'var(--m3)', 'var(--m4)', 'var(--m5)', 'var(--m6)'];
 
 function addBusinessDays(date, n) {
   const d = new Date(date); let added = 0;
@@ -371,55 +497,54 @@ function App() {
   const ctx = { st, update, engineData, setEngineData, companies, filtered, filters, setFilters, geo, provById, provByName, server, refreshServer, notify, setOpenId, patchCompany, setStage, setView };
 
   const dueCount = Object.values(st.enrollments).reduce((n, e) => n + (e.paused || e.replied ? 0 : (e.steps || []).filter(s => (s.status === 'pendiente' || s.status === 'aprobado') && new Date(s.due) <= new Date()).length), 0);
+  const porRevisar = engineData.candidates.filter(k => k.estado === 'apta' || k.estado === 'incompleta').length;
   const NAV = [
-    ['atlas', '◎', 'Atlas de mercado'],
-    ['ranking', '▤', 'Priorización', filtered.length],
-    ['contactos', '☏', 'Decisores y contacto'],
-    ['secuencias', '✉', 'Secuencias', dueCount || null],
-    ['pipeline', '▥', 'Pipeline'],
-    ['motor', '⌕', 'Motor de búsqueda', engineData.candidates.filter(k => k.estado === 'apta' || k.estado === 'incompleta').length || null],
-    ['criterios', '⚖', 'Criterios y scoring'],
-    ['fuentes', '⚙', 'Fuentes y ajustes']
+    ['Mercado', [['atlas', 'Atlas'], ['ranking', 'Priorización', filtered.length]]],
+    ['Prospección', [['motor', 'Motor de búsqueda', porRevisar || null, true], ['contactos', 'Decisores']]],
+    ['Comercial', [['secuencias', 'Secuencias', dueCount || null, true], ['pipeline', 'Pipeline']]],
+    ['Ajustes', [['criterios', 'Criterios y scoring'], ['fuentes', 'Fuentes y ajustes']]]
   ];
+  const navBtn = ([id, label, cnt, hot]) => <button key={id} data-view={id} className={'nav' + (view === id ? ' on' : '')} aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>{label}{cnt ? <span className={'cnt' + (hot ? ' hot' : '')}>{fmtN(cnt)}</span> : null}</button>;
+  const dataViews = ['atlas', 'ranking', 'contactos', 'secuencias', 'pipeline'];
+  const searchViews = ['atlas', 'ranking', 'contactos'];
   const TITLES = {
-    atlas: ['Atlas de mercado', 'Concentración de PyMEs objetivo por provincia, sector y señales'],
+    atlas: ['Atlas de mercado', 'Dónde se concentran las PyMEs que cumplen tus criterios'],
     ranking: ['Priorización', 'Empresas ordenadas por scoring con los criterios vigentes'],
     contactos: ['Decisores y contacto', 'Quién decide en cada empresa y por qué canal llegar'],
     secuencias: ['Secuencias comerciales', 'Tareas de hoy, cadencias activas y plantillas personalizables'],
     pipeline: ['Pipeline', 'De empresa identificada a reunión y propuesta'],
-    motor: ['Motor de búsqueda', 'Busca empresas reales en asociaciones, cámaras, premios, rankings, BORME y prensa, las verifica y vigila sus cambios'],
-    criterios: ['Criterios y scoring', 'Selección de empresas y pesos de priorización (modificables)'],
-    fuentes: ['Fuentes y ajustes', 'Datos reales, conectores, remitente y cumplimiento']
+    motor: ['Motor de búsqueda', 'Encuentra empresas reales en fuentes públicas, verifica sus cifras y vigila sus cambios'],
+    criterios: ['Criterios y scoring', 'Qué empresas entran y cómo se priorizan'],
+    fuentes: ['Fuentes y ajustes', 'Conexión, importación, remitente y cumplimiento']
   };
 
   if (!geo) return <div className="empty" style={{ paddingTop: 120 }}><span className="spin" /> Cargando Argos…</div>;
   return (
     <div className="app">
       <aside className="side">
-        <div className="brand"><div className="brand-mark">A</div><div><b>Argos</b><span>Radar de PyMEs · DBCG</span></div></div>
-        {NAV.map(([id, ico, label, cnt]) => (
-          <button key={id} className={'nav' + (view === id ? ' on' : '')} onClick={() => setView(id)}>
-            <span className="ico">{ico}</span>{label}{cnt ? <span className="cnt">{fmtN(cnt)}</span> : null}
-          </button>
-        ))}
+        <div className="brand"><b>Argos</b><span>Radar de PyMEs · DBCG</span></div>
+        {NAV.map(([g, items]) => <React.Fragment key={g}><div className="nav-g">{g}</div>{items.map(navBtn)}</React.Fragment>)}
         <div className="side-foot">
-          {server.authed ? <>● Conectado como<br /><b style={{ color: '#fff' }}>{server.email}</b></> : <>○ Modo local (sin servidor)<br /><a style={{ color: '#c6bdfb' }} href="#" onClick={e => { e.preventDefault(); setView('fuentes'); }}>Conectar</a></>}
-          <div style={{ marginTop: 8 }}>{st.companies.length} empresas reales en el radar</div>
+          {server.authed ? <><span className="dot on" />Conectado<div className="xs muted" style={{ overflowWrap: 'anywhere' }}>{server.email}</div></> : <><span className="dot" />Modo local · <a href="#" onClick={e => { e.preventDefault(); setView('fuentes'); }}>Conectar</a></>}
+          <div style={{ marginTop: 6 }}>{fmtN(st.companies.length)} empresas en el radar</div>
         </div>
       </aside>
       <main className="main">
+        <nav className="mnav" aria-label="Secciones">{NAV.flatMap(([, items]) => items).map(navBtn)}</nav>
         <div className="top">
           <div><h1>{TITLES[view][0]}</h1><div className="sub">{TITLES[view][1]}</div></div>
           <div className="grow" />
-          <input className="input" style={{ width: 230 }} placeholder="Buscar empresa, provincia…" value={filters.q} onChange={e => setFilters({ ...filters, q: e.target.value })} />
+          {searchViews.includes(view) && st.companies.length > 0 && <input id="q" className="input search" type="search" placeholder="Buscar empresa o provincia" aria-label="Buscar" value={filters.q} onChange={e => setFilters({ ...filters, q: e.target.value })} />}
         </div>
+        {(view === 'atlas' || view === 'ranking') && st.companies.length > 0 && <FilterBar ctx={ctx} />}
         <div className="content">
-          {st.companies.length === 0 && view !== 'fuentes' && view !== 'criterios' && view !== 'motor' && <div className="banner info"><span>ⓘ</span><div><b>El radar está vacío: Argos sólo trabaja con empresas reales.</b> Define segmentos (sector × provincia) en el <a href="#" onClick={e => { e.preventDefault(); setView('motor'); }}>Motor de búsqueda</a>: busca en asociaciones, cámaras, premios, rankings del Registro Mercantil, BORME y prensa, verifica las cifras y vigila cambios. También puedes importar un CSV o dar altas a mano en <a href="#" onClick={e => { e.preventDefault(); setView('fuentes'); }}>Fuentes y ajustes</a>.</div></div>}
+          {st.companies.length === 0 && dataViews.includes(view) ? <Onboarding ctx={ctx} /> : <>
           {view === 'atlas' && <AtlasView ctx={ctx} />}
           {view === 'ranking' && <RankingView ctx={ctx} />}
           {view === 'contactos' && <ContactsView ctx={ctx} />}
           {view === 'secuencias' && <SequencesView ctx={ctx} />}
           {view === 'pipeline' && <PipelineView ctx={ctx} />}
+          </>}
           {view === 'criterios' && <CriteriaView ctx={ctx} />}
           {view === 'motor' && <EngineView ctx={ctx} />}
           {view === 'fuentes' && <SourcesView ctx={ctx} />}
@@ -432,34 +557,52 @@ function App() {
 }
 
 // ---------- Filtros ----------
-function FilterPanel({ ctx, compact }) {
+const EMPTY_FILTERS = { sectores: [], ccaa: '', provincia: '', tiers: [], soloElegibles: true, sucesion: '', canal: '', q: '', etapa: '' };
+function FilterBar({ ctx }) {
   const { filters: f, setFilters, geo } = ctx;
   const set = p => setFilters({ ...f, ...p });
   const ccaas = [...new Set(geo.provinces.map(p => p.ccaa))].sort();
   const provs = geo.provinces.filter(p => !f.ccaa || p.ccaa === f.ccaa).sort((a, b) => a.name.localeCompare(b.name));
   const toggle = (k, v) => set({ [k]: f[k].includes(v) ? f[k].filter(x => x !== v) : [...f[k], v] });
+  const active = f.sectores.length || f.ccaa || f.provincia || f.tiers.length || f.sucesion || f.canal || !f.soloElegibles;
+  const [open, setOpen] = useState(false);
+  const nActive = [f.sectores.length, f.ccaa, f.provincia, f.tiers.length, f.sucesion, f.canal].filter(Boolean).length;
   return (
-    <div className="card">
-      <div className="card-h"><h3>Filtros</h3><div className="grow" style={{ flex: 1 }} /><button className="btn btn-g btn-sm" onClick={() => setFilters({ sectores: [], ccaa: '', provincia: '', tiers: [], soloElegibles: true, sucesion: '', canal: '', q: '', etapa: '' })}>Limpiar</button></div>
-      <div className="card-b">
-        <label className="row small" style={{ marginBottom: 12, fontWeight: 600 }}><input type="checkbox" checked={f.soloElegibles} onChange={e => set({ soloElegibles: e.target.checked })} /> Sólo empresas que cumplen los criterios</label>
-        <div className="field"><label className="lbl">Comunidad autónoma</label>
-          <select className="select" value={f.ccaa} onChange={e => set({ ccaa: e.target.value, provincia: '' })}><option value="">Toda España</option>{ccaas.map(x => <option key={x}>{x}</option>)}</select></div>
-        <div className="field"><label className="lbl">Provincia</label>
-          <select className="select" value={f.provincia} onChange={e => set({ provincia: e.target.value })}><option value="">Todas</option>{provs.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
-        <div className="field"><label className="lbl">Prioridad (tier)</label>
-          <div className="chips">{['A', 'B', 'C'].map(t => <button key={t} className={'chip' + (f.tiers.includes(t) ? ' on' : '')} onClick={() => toggle('tiers', t)}>Tier {t}</button>)}</div></div>
-        <div className="field"><label className="lbl">Sucesión</label>
-          <select className="select" value={f.sucesion} onChange={e => set({ sucesion: e.target.value })}>
-            <option value="">Cualquiera</option>{Object.entries(S.SUCESION_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
-        <div className="field"><label className="lbl">Canal de contacto disponible</label>
-          <select className="select" value={f.canal} onChange={e => set({ canal: e.target.value })}>
-            <option value="">Cualquiera</option><option value="email">Email del decisor</option><option value="linkedin">LinkedIn del decisor</option><option value="telefono">Sólo teléfono / genérico</option><option value="investigar">Sin contacto</option></select></div>
-        {!compact && <div className="field"><label className="lbl">Sector</label>
-          <div className="chips">{C.SECTORS.map(s => <button key={s.id} className={'chip' + (f.sectores.includes(s.id) ? ' on' : '')} onClick={() => toggle('sectores', s.id)}>{s.label}</button>)}</div></div>}
-      </div>
+    <div className={'fbar' + (open ? ' open' : '')} role="group" aria-label="Filtros">
+      <button className="btn btn-s btn-sm ftoggle" aria-expanded={open} onClick={() => setOpen(!open)}>Filtros{nActive ? ' · ' + nActive : ''}</button>
+      <select id="f-ccaa" className="select" aria-label="Comunidad autónoma" value={f.ccaa} onChange={e => set({ ccaa: e.target.value, provincia: '' })}><option value="">Toda España</option>{ccaas.map(x => <option key={x}>{x}</option>)}</select>
+      <select id="f-prov" className="select" aria-label="Provincia" value={f.provincia} onChange={e => set({ provincia: e.target.value })}><option value="">Todas las provincias</option>{provs.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+      <details>
+        <summary>{f.sectores.length ? f.sectores.length === 1 ? SECTOR[f.sectores[0]].label : f.sectores.length + ' sectores' : 'Todos los sectores'}</summary>
+        <div className="pop">{C.SECTORS.map(s => <label key={s.id}><input type="checkbox" checked={f.sectores.includes(s.id)} onChange={() => toggle('sectores', s.id)} />{s.label}</label>)}</div>
+      </details>
+      <div className="seg" role="group" aria-label="Tier">{['A', 'B', 'C'].map(t => <button key={t} className={f.tiers.includes(t) ? 'on' : ''} aria-pressed={f.tiers.includes(t)} onClick={() => toggle('tiers', t)}>Tier {t}</button>)}</div>
+      <select id="f-suc" className="select" aria-label="Sucesión" value={f.sucesion} onChange={e => set({ sucesion: e.target.value })}>
+        <option value="">Sucesión: todas</option>{Object.entries(S.SUCESION_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+      <select id="f-canal" className="select" aria-label="Canal de contacto" value={f.canal} onChange={e => set({ canal: e.target.value })}>
+        <option value="">Canal: todos</option><option value="email">Email del decisor</option><option value="linkedin">LinkedIn del decisor</option><option value="telefono">Sólo teléfono o genérico</option><option value="investigar">Sin contacto</option></select>
+      <label className="tgl"><input type="checkbox" checked={f.soloElegibles} onChange={e => set({ soloElegibles: e.target.checked })} />Cumplen criterios</label>
+      {active ? <button className="clear" onClick={() => setFilters({ ...EMPTY_FILTERS, q: f.q })}>Quitar filtros</button> : null}
     </div>
   );
+}
+
+// Primer uso: el radar está vacío y Argos no inventa datos.
+function Onboarding({ ctx }) {
+  const go = v => e => { e.preventDefault(); ctx.setView(v); };
+  return <div className="onb">
+    <div>
+      <h2>Tu radar todavía no tiene empresas</h2>
+      <p>Argos sólo trabaja con empresas reales y cada dato lleva su fuente. Empieza por el motor de búsqueda: elige un sector y una provincia, y Argos buscará en asociaciones, cámaras, premios, rankings del Registro Mercantil, BORME y prensa.</p>
+      <button className="btn btn-p" onClick={go('motor')}>Configurar el motor de búsqueda</button>
+    </div>
+    <ol>
+      <li><i>1</i><div><b>Motor de búsqueda</b><br /><span>Segmentos sector × provincia, verificación y vigilancia</span></div><a href="#" onClick={go('motor')}>Abrir</a></li>
+      <li><i>2</i><div><b>Importar un CSV</b><br /><span>Exportación de SABI, eInforma o tu propio listado</span></div><a href="#" onClick={go('fuentes')}>Importar</a></li>
+      <li><i>3</i><div><b>Alta manual</b><br /><span>Una empresa concreta que ya conoces</span></div><a href="#" onClick={go('fuentes')}>Añadir</a></li>
+      <li><i>4</i><div><b>Criterios y scoring</b><br /><span>Ventas, trayectoria y empleados: ajústalos cuando quieras</span></div><a href="#" onClick={go('criterios')}>Revisar</a></li>
+    </ol>
+  </div>;
 }
 
 // ---------- Atlas ----------
@@ -467,12 +610,12 @@ function SpainMap({ geo, values, metric, selected, onSelect, fmt }) {
   const [hover, setHover] = useState(null);
   const wrap = useRef(null);
   const max = Math.max(1, ...Object.values(values).map(v => v.value || 0));
-  const color = v => !v ? '#eceef6' : SEQ[Math.min(SEQ.length - 1, Math.floor((v / max) * (SEQ.length - 0.001)))];
+  const color = v => !v ? 'var(--m0)' : SEQ[Math.min(SEQ.length - 1, Math.floor((v / max) * (SEQ.length - 0.001)))];
   const steps = SEQ.map((c, i) => ({ c, from: (max * i) / SEQ.length }));
   return (
     <div className="map-wrap" ref={wrap} onMouseLeave={() => setHover(null)}>
       <svg viewBox={`0 0 ${geo.width} ${geo.height}`} role="img" aria-label={'Mapa de España por provincia: ' + metric}>
-        <rect x={geo.canaryBox[0]} y={geo.canaryBox[1]} width={geo.canaryBox[2]} height={geo.canaryBox[3]} fill="none" stroke="#dfe2ee" strokeDasharray="4 4" rx="8" />
+        <rect x={geo.canaryBox[0]} y={geo.canaryBox[1]} width={geo.canaryBox[2]} height={geo.canaryBox[3]} fill="none" stroke="var(--line)" strokeDasharray="3 4" rx="2" />
         {geo.provinces.map(p => {
           const v = values[p.id] || {};
           return <path key={p.id} d={p.d} className={'prov' + (selected === p.id ? ' sel' : '')} fill={color(v.value)}
@@ -480,7 +623,7 @@ function SpainMap({ geo, values, metric, selected, onSelect, fmt }) {
             onClick={() => onSelect(selected === p.id ? '' : p.id)} style={{ cursor: 'pointer' }} />;
         })}
         {geo.provinces.filter(p => (values[p.id] || {}).value >= max * 0.5).map(p => (
-          <text key={'t' + p.id} x={p.cx} y={p.cy} textAnchor="middle" fontSize="11" fontWeight="700" fill="#fff" pointerEvents="none">{values[p.id].count}</text>
+          <text key={'t' + p.id} x={p.cx} y={p.cy} textAnchor="middle" fontSize="12" fontWeight="600" fill="var(--bg)" pointerEvents="none">{values[p.id].count}</text>
         ))}
       </svg>
       {hover && (
@@ -495,7 +638,7 @@ function SpainMap({ geo, values, metric, selected, onSelect, fmt }) {
       )}
       <div className="legend" style={{ marginTop: 6 }}>
         <span>{metric}:</span>
-        <span className="row" style={{ gap: 0 }}><i style={{ background: '#eceef6', borderRadius: '3px 0 0 3px' }} />{SEQ.map((c, i) => <i key={i} style={{ background: c, borderRadius: i === SEQ.length - 1 ? '0 3px 3px 0' : 0 }} />)}</span>
+        <span className="row" style={{ gap: 0 }}><i style={{ background: 'var(--m0)', borderRadius: '2px 0 0 2px' }} />{SEQ.map((c, i) => <i key={i} style={{ background: c, borderRadius: i === SEQ.length - 1 ? '0 2px 2px 0' : 0 }} />)}</span>
         <span>0 → {fmt(max)}</span>
       </div>
     </div>
@@ -531,26 +674,26 @@ function AtlasView({ ctx }) {
   const selList = filtered.filter(c => !sel || c.provincia === sel).sort((a, b) => b.sc.score - a.sc.score).slice(0, 8);
   return (
     <>
-      <div className="grid g-4">
-        <div className="card kpi"><div className="v">{fmtN(total)}</div><div className="l">Empresas objetivo con los filtros actuales</div></div>
-        <div className="card kpi"><div className="v">{fmtN(tierA)}</div><div className="l">Tier A (score ≥ {ctx.st.config.tiers.A})</div></div>
-        <div className="card kpi"><div className="v">{total ? Math.round(sinSuc / total * 100) : 0}%</div><div className="l">Sin sucesión identificada ({fmtN(sinSuc)})</div></div>
-        <div className="card kpi"><div className="v">{total ? Math.round(conEmail / total * 100) : 0}%</div><div className="l">Con email del decisor · {fmtM(ventas)} en ventas</div></div>
+      <div className="kpis">
+        <div><div className="v">{fmtN(total)}</div><div className="l">Empresas objetivo</div></div>
+        <div><div className="v acc">{fmtN(tierA)}</div><div className="l">Tier A · score ≥ {ctx.st.config.tiers.A}</div></div>
+        <div><div className="v">{total ? Math.round(sinSuc / total * 100) : 0}%</div><div className="l">Sin sucesión identificada · {fmtN(sinSuc)}</div></div>
+        <div><div className="v">{total ? Math.round(conEmail / total * 100) : 0}%</div><div className="l">Con email del decisor</div></div>
+        <div><div className="v">{fmtM(ventas)}</div><div className="l">Ventas agregadas</div></div>
       </div>
       <div className="grid g-atlas">
-        <FilterPanel ctx={ctx} compact />
         <div className="card">
-          <div className="card-h"><h3>Concentración geográfica</h3><span className="hint">Clic en una provincia para filtrar</span><div style={{ flex: 1 }} />
-            <select className="select" style={{ width: 210 }} value={metric} onChange={e => setMetric(e.target.value)}>{Object.entries(METRICS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select></div>
+          <div className="card-h"><h3>{sel ? ctx.provById[sel].name : 'Concentración por provincia'}</h3><span className="hint">{sel ? <a href="#" onClick={e => { e.preventDefault(); setFilters({ ...filters, provincia: '' }); }}>Ver toda España</a> : 'Pulsa una provincia para filtrar'}</span><div style={{ flex: 1 }} />
+            <select id="metric" className="select" aria-label="Métrica del mapa" style={{ width: 'auto' }} value={metric} onChange={e => setMetric(e.target.value)}>{Object.entries(METRICS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select></div>
           <div className="card-b"><SpainMap geo={geo} values={agg} metric={METRICS[metric][0]} fmt={METRICS[metric][1]} selected={sel} onSelect={id => setFilters({ ...filters, provincia: id })} /></div>
         </div>
         <div className="col-r grid" style={{ alignContent: 'start' }}>
           <div className="card">
-            <div className="card-h"><h3>{sel ? 'Top en ' + ctx.provById[sel].name : 'Top empresas'}</h3><div style={{ flex: 1 }} />{sel && <button className="btn btn-g btn-sm" onClick={() => setFilters({ ...filters, provincia: '' })}>Ver toda España</button>}</div>
-            <div className="card-b" style={{ padding: '6px 12px' }}>
+            <div className="card-h"><h3>{sel ? 'Prioridad en ' + ctx.provById[sel].name : 'Prioridad en España'}</h3><div style={{ flex: 1 }} /><a href="#" className="small" onClick={e => { e.preventDefault(); ctx.setView('ranking'); }}>Ver todas</a></div>
+            <div className="card-b" style={{ padding: '6px 20px 12px' }}>
               {selList.length === 0 && <div className="empty">Sin empresas con estos filtros</div>}
               {selList.map(c => (
-                <div key={c.id} className="row" style={{ padding: '8px 4px', borderBottom: '1px solid var(--line-2)', cursor: 'pointer' }} onClick={() => setOpenId(c.id)}>
+                <div key={c.id} className="row" style={{ padding: '10px 0', borderBottom: '1px solid var(--line-2)', cursor: 'pointer', gap: 12 }} onClick={() => setOpenId(c.id)}>
                   <span className={'tier tier-' + (c.sc.tier || 'x')}>{c.sc.tier || '–'}</span>
                   <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</div>
                     <div className="xs muted">{c.sectorNombre} · {c.provinciaNombre} · {fmtM(c.ventas)} · {c.empleados} emp.</div></div>
@@ -566,15 +709,15 @@ function AtlasView({ ctx }) {
           <div className="card-h"><h3>Distribución por sector</h3><span className="hint">Clic para filtrar</span></div>
           <div className="card-b">
             {bySector.map(s => (
-              <div key={s.id} className="hbar" style={{ cursor: 'pointer', fontWeight: filters.sectores.includes(s.id) ? 700 : 400 }} onClick={() => setFilters({ ...filters, sectores: filters.sectores.includes(s.id) ? filters.sectores.filter(x => x !== s.id) : [...filters.sectores, s.id] })} title={s.cnae}>
+              <div key={s.id} className={'hbar' + (filters.sectores.includes(s.id) ? ' on' : '')} style={{ cursor: 'pointer', fontWeight: filters.sectores.includes(s.id) ? 700 : 400 }} onClick={() => setFilters({ ...filters, sectores: filters.sectores.includes(s.id) ? filters.sectores.filter(x => x !== s.id) : [...filters.sectores, s.id] })} title={s.cnae}>
                 <span>{s.label}</span><div className="track"><div className="fill" style={{ width: (s.n / maxSec * 100) + '%' }} /></div><span className="num">{s.n}</span>
               </div>
             ))}
           </div>
         </div>
         <div className="card">
-          <div className="card-h"><h3>Ranking por provincia</h3><span className="hint">Vista en tabla del mapa</span></div>
-          <div style={{ maxHeight: 420, overflow: 'auto' }}>
+          <div className="card-h"><h3>Ranking por provincia</h3><span className="hint">El mapa en tabla</span></div>
+          <div className="tw" style={{ maxHeight: 420, overflowY: 'auto', marginTop: 8 }}>
             <table className="table">
               <thead><tr><th>Provincia</th><th className="num">Empresas</th><th className="num">Tier A</th><th className="num">Score medio</th><th className="num">Sin sucesor</th></tr></thead>
               <tbody>{byProv.map(p => (
@@ -617,14 +760,13 @@ function RankingView({ ctx }) {
     notify(list.length + ' empresas añadidas a secuencia');
   };
   return (
-    <div className="grid" style={{ gridTemplateColumns: '260px minmax(0,1fr)' }}>
-      <FilterPanel ctx={ctx} />
+    <div>
       <div className="card">
         <div className="card-h"><h3>{fmtN(rows.length)} empresas</h3><span className="hint">Pesos: ventas {st.config.criteria.ventas.peso} · trayectoria {st.config.criteria.antiguedad.peso} · empleados {st.config.criteria.empleados.peso}{st.config.signals.peso ? ' · señales ' + st.config.signals.peso : ''}</span>
           <div style={{ flex: 1 }} />
           {selIds.length > 0 && <button className="btn btn-p btn-sm" onClick={enrollSel}>Iniciar secuencia ({selIds.length})</button>}
           <button className="btn btn-s btn-sm" onClick={() => exportCSV(rows)}>Exportar CSV</button></div>
-        <div style={{ overflow: 'auto', maxHeight: 'calc(100vh - 220px)' }}>
+        <div className="tw" style={{ overflowY: 'auto', maxHeight: 'calc(100vh - 260px)', marginTop: 10 }}>
           <table className="table">
             <thead><tr><th style={{ width: 30 }}><input type="checkbox" checked={selIds.length > 0 && selIds.length === Math.min(limit, rows.length)} onChange={e => setSelIds(e.target.checked ? rows.slice(0, limit).map(r => r.id) : [])} /></th>
               {th('score', 'Score', 'num')}<th>Tier</th>{th('name', 'Empresa')}{th('sector', 'Sector')}{th('prov', 'Provincia')}{th('ventas', 'Ventas', 'num')}{th('empleados', 'Empl.', 'num')}{th('antig', 'Años', 'num')}<th>Señales</th><th>Canal</th><th>Etapa</th></tr></thead>
@@ -658,12 +800,12 @@ function SignalTags({ c }) {
     {c.suc.estado === 'sin_sucesor' && <span className="tag bad" title={'Riesgo ' + c.suc.riesgo + '/100 · confianza ' + c.suc.confianza}>Sin sucesión identificada</span>}
     {c.suc.estado === 'riesgo_moderado' && <span className="tag warn">Riesgo sucesión</span>}
     {c.suc.estado === 'en_curso' && <span className="tag">Relevo en curso</span>}
-    {s.edadPropietario >= 60 && <span className="tag warn">Prop. {s.edadPropietario}+</span>}
-    {s.noticias && s.noticias.length > 0 && <span className="tag acc">Prensa</span>}
+    {s.edadPropietario >= 60 && <span className="tag">Prop. {s.edadPropietario}+</span>}
+    {s.noticias && s.noticias.length > 0 && <span className="tag">Prensa</span>}
   </div>;
 }
 function ChannelTag({ plan }) {
-  const cls = { email: 'good', linkedin: 'acc', telefono: 'warn', email_generico: 'warn', investigar: 'bad' }[plan.canal];
+  const cls = { email: 'good', linkedin: '', telefono: '', email_generico: '', investigar: 'warn' }[plan.canal];
   const l = { email: plan.confianza === 'baja' ? 'Email probable' : 'Email', linkedin: 'LinkedIn', telefono: 'Teléfono', email_generico: 'Genérico', investigar: 'Investigar' }[plan.canal];
   return <span className={'tag ' + cls}>{l}</span>;
 }
@@ -762,16 +904,16 @@ function DrawerSummary({ ctx, c }) {
   const s = c.signals || {};
   return <>
     <div className="grid g-4">
-      <div className="card kpi"><div className="v" style={{ fontSize: 19 }}>{fmtM(c.ventas)}</div><div className="l">Ventas{c.ventasAnio ? ' ' + c.ventasAnio : ''}</div></div>
-      <div className="card kpi"><div className="v" style={{ fontSize: 19 }}>{c.empleados ?? '—'}</div><div className="l">Empleados</div></div>
-      <div className="card kpi"><div className="v" style={{ fontSize: 19 }}>{c.antiguedad ?? '—'} años</div><div className="l">Desde {c.fundacion || '—'}</div></div>
-      <div className="card kpi"><div className="v" style={{ fontSize: 15 }}>{SERVICE[c.servicio].label.split(' + ')[0]}</div><div className="l">Servicio sugerido</div></div>
+      <div className="card kpi"><div className="v">{fmtM(c.ventas)}</div><div className="l">Ventas{c.ventasAnio ? ' ' + c.ventasAnio : ''}</div></div>
+      <div className="card kpi"><div className="v">{c.empleados ?? '—'}</div><div className="l">Empleados</div></div>
+      <div className="card kpi"><div className="v">{c.antiguedad ?? '—'} años</div><div className="l">Desde {c.fundacion || '—'}</div></div>
+      <div className="card kpi"><div className="v" style={{ fontSize: 16, lineHeight: 1.3 }}>{SERVICE[c.servicio].label.split(' + ')[0]}</div><div className="l">Servicio sugerido</div></div>
     </div>
     <div className="card"><div className="card-h"><h3>Desglose del scoring</h3></div><div className="card-b">
       {c.sc.breakdown.map(b => (
         <div key={b.key} style={{ marginBottom: 10 }}>
           <div className="row small"><b style={{ flex: 1 }}>{b.label}</b><span className="muted">{b.key === 'ventas' ? fmtM(b.value) : b.key === 'signals' ? b.value + ' señales' : (b.value ?? '—')}</span><b style={{ width: 70, textAlign: 'right' }}>{b.points.toFixed(1)} / {b.max}</b></div>
-          <div className="bar" style={{ marginTop: 4 }}><i style={{ width: (b.max ? b.points / b.max * 100 : 0) + '%', background: b.ok ? 'var(--accent)' : 'var(--bad)' }} /></div>
+          <div className="bar" style={{ marginTop: 4 }}><i style={{ width: (b.max ? b.points / b.max * 100 : 0) + '%', background: b.ok ? 'var(--text)' : 'var(--bad)' }} /></div>
         </div>))}
       <div className="xs muted">Score normalizado a 100 sobre la suma de pesos activos. Ajusta los criterios en «Criterios y scoring».</div>
     </div></div>
@@ -818,7 +960,7 @@ function SuccessionCard({ ctx, c }) {
     {a.riesgo != null && <span className="hint">riesgo {a.riesgo}/100 · confianza {a.confianza}</span>}<div style={{ flex: 1 }} />
     <button className="btn btn-g btn-sm" onClick={() => setEdit(!edit)}>{edit ? 'Cerrar' : 'Editar hechos'}</button></div>
     <div className="card-b small">
-      {a.riesgo != null && <div className="bar" style={{ marginBottom: 12 }}><i style={{ width: a.riesgo + '%', background: a.riesgo >= 50 ? 'var(--bad)' : a.riesgo >= 25 ? '#c2791b' : 'var(--good)' }} /></div>}
+      {a.riesgo != null && <div className="bar" style={{ marginBottom: 12 }}><i style={{ width: a.riesgo + '%', background: a.riesgo >= 50 ? 'var(--bad)' : a.riesgo >= 25 ? 'var(--warn)' : 'var(--good)' }} /></div>}
       {a.evidencias.length === 0 && <div className="muted">Aún no hay hechos verificados. Lanza la investigación IA o introdúcelos a mano.</div>}
       {a.evidencias.map((e, i) => <div key={i} className="row" style={{ padding: '3px 0', alignItems: 'flex-start' }}>
         <b style={{ width: 34, color: e.tipo === 'riesgo' ? 'var(--bad)' : e.tipo === 'relevo' || e.tipo === 'resuelta' ? 'var(--good)' : 'var(--muted)' }}>{e.tipo === 'riesgo' ? '+' + e.puntos : e.tipo === 'relevo' ? '−' + e.puntos : '·'}</b><span>{e.texto}</span></div>)}
@@ -989,7 +1131,7 @@ function DrawerResearch({ ctx, c }) {
         <div className="card"><div className="card-h"><h3>Oportunidades para DBCG</h3></div><div className="card-b small"><ul style={{ margin: 0, paddingLeft: 18 }}>{(r.oportunidades || []).map((d, i) => <li key={i}>{d}</li>)}</ul><div style={{ marginTop: 8 }}>Servicio sugerido: <b>{SERVICE[r.servicioSugerido] ? SERVICE[r.servicioSugerido].label : r.servicioSugerido}</b></div></div></div>
       </div>
       <div className="card"><div className="card-h"><h3>Gancho para el primer mensaje</h3></div><div className="card-b small">{r.gancho}</div></div>
-      {(r.advertencias || []).length > 0 && <div className="banner warn"><div>{r.advertencias.map((a, i) => <div key={i}>⚠ {a}</div>)}</div></div>}
+      {(r.advertencias || []).length > 0 && <div className="banner warn"><div>{r.advertencias.map((a, i) => <div key={i}>{a}</div>)}</div></div>}
       <div className="card"><div className="card-h"><h3>Fuentes ({(r.fuentes || []).length})</h3></div><div className="card-b">{(r.fuentes || []).map((f, i) => <div key={i} className="src" style={{ marginBottom: 4 }}>{f.titulo} · <a href={f.url} target="_blank" rel="noopener">{f.url}</a></div>)}</div></div>
     </>}
   </>;
@@ -1146,7 +1288,7 @@ function ContactsView({ ctx }) {
 function SequencesView({ ctx }) {
   const [tab, setTab] = useState('hoy');
   return <>
-    <div className="row">{[['hoy', 'Tareas de hoy'], ['activas', 'Secuencias activas'], ['plantillas', 'Plantillas']].map(([k, l]) => <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
+    <div className="tabs" style={{ marginTop: 0, borderBottom: '1px solid var(--line)' }}>{[['hoy', 'Tareas de hoy'], ['activas', 'Secuencias activas'], ['plantillas', 'Plantillas']].map(([k, l]) => <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
     {tab === 'hoy' && <TodayTasks ctx={ctx} />}
     {tab === 'activas' && <ActiveSequences ctx={ctx} />}
     {tab === 'plantillas' && <TemplatesEditor ctx={ctx} />}
@@ -1157,7 +1299,7 @@ function TaskRow({ ctx, c, en, s }) {
   const { onStep } = useEnrollmentOps(ctx, c);
   const [open, setOpen] = useState(false);
   return <div className="step">
-    <div className="dot due">{{ email: '✉', linkedin: 'in', telefono: '☏' }[s.canal]}</div>
+    <div className="dot due">{{ email: '@', linkedin: 'in', telefono: 'T' }[s.canal]}</div>
     <div style={{ minWidth: 0 }}>
       <div className="row"><b style={{ cursor: 'pointer' }} onClick={() => ctx.setOpenId(c.id)}>{shortName(c.name)}</b><span className="muted small">· {s.nombre}</span><span className={'tier tier-' + (c.sc.tier || 'x')} style={{ width: 20, height: 20, fontSize: 11 }}>{c.sc.tier}</span></div>
       <div className="xs muted">{en.contactName || 'Dirección General'} {en.contactEmail ? '· ' + en.contactEmail : ''} {s.telefono ? '· ' + s.telefono : ''} · vence {new Date(s.due).toLocaleDateString('es-ES')}</div>
@@ -1343,7 +1485,7 @@ function CriteriaView({ ctx }) {
       </div></div>
       <div className="card"><div className="card-h"><h3>Distribución del score</h3><span className="hint">empresas elegibles</span></div><div className="card-b">
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 120 }}>
-          {hist.map(h => <div key={h.b} title={`${h.b}-${h.b + 10}: ${h.n}`} style={{ flex: 1, height: (h.n / hmax * 100) + '%', minHeight: h.n ? 2 : 0, background: h.b >= cfg.tiers.A ? '#2a2278' : h.b >= cfg.tiers.B ? '#9b8ff4' : '#e2ddff', borderRadius: '4px 4px 0 0' }} />)}
+          {hist.map(h => <div key={h.b} title={`${h.b}-${h.b + 10}: ${h.n}`} style={{ flex: 1, height: (h.n / hmax * 100) + '%', minHeight: h.n ? 2 : 0, background: h.b >= cfg.tiers.A ? 'var(--m6)' : h.b >= cfg.tiers.B ? 'var(--m4)' : 'var(--m2)', borderRadius: '2px 2px 0 0' }} />)}
         </div>
         <div style={{ display: 'flex', gap: 2 }} className="xs muted">{hist.map(h => <span key={h.b} style={{ flex: 1, textAlign: 'center' }}>{h.b}</span>)}</div>
       </div></div>
