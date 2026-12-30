@@ -22,7 +22,7 @@ Plataforma para **explorar** el mercado español de PyMEs consolidadas, **invest
 
 | Sección | Qué resuelve |
 |---|---|
-| **Atlas de mercado** | Mapa coroplético por provincia (nº empresas, Tier A, score medio, ventas agregadas, sin sucesor), filtros por CCAA/provincia/sector/tier/sucesión/canal, distribución por sector y ranking provincial. |
+| **Atlas de mercado** | Mapa por provincia con dos capas: **Mercado (INE)**, el universo oficial de empresas de 10 a 49 asalariados (DIRCE), visible aunque el radar esté vacío; y **Mi radar** (nº empresas, Tier A, score medio, ventas, sin sucesión). Ficha de provincia con «Buscar empresas aquí», que crea el segmento en el motor. Cobertura del radar frente al universo, filtros y tabla provincial. |
 | **Priorización** | Tabla ordenable con score, tier, señales y canal; selección múltiple → iniciar secuencias; exportar CSV. |
 | **Ficha de empresa** | Resumen y desglose del scoring, propiedad y sucesión, debilidades, fuentes; decisores (buscar, verificar, añadir); investigación IA; secuencia paso a paso; notas. |
 | **Decisores y contacto** | Clasificación de todo el universo por canal disponible: email del decisor › LinkedIn › teléfono + email genérico › sin contacto. |
@@ -61,6 +61,14 @@ El total se normaliza sobre la suma de pesos, así que nunca supera 100. Tiers: 
 **Motor de búsqueda frente a base de datos:** el motor trabaja sólo con fuentes públicas y encuentra sobre todo empresas *visibles* (asociadas, premiadas, en prensa, en rankings). Una exportación de SABI/eInforma, si algún día se contrata, completa el universo; ambas vías conviven y se deduplican por CIF y nombre.
 
 **Por qué no un scraping del Registro Mercantil:** las cifras de ventas y empleados de todas las sociedades sólo están completas en bases que agregan las cuentas depositadas (todas de pago). Una exportación anual de SABI/eInforma con el filtro de criterios da el universo completo (unas miles de empresas) y Argos hace el resto: investigación, contactos, priorización y seguimiento.
+
+### Universo de mercado por provincia (INE)
+
+`argos/data/dirce.json` guarda el universo oficial del INE (Explotación estadística del DIRCE, tabla 39374 «Empresas por provincia y estrato de asalariados», y tabla 3953 «Empresas por edad y estrato de asalariados»), con datos a 1 de enero de 2026: 85.011 empresas de 10 a 19 asalariados y 50.503 de 20 a 49 en España, por provincia. A nivel nacional, el 35 % de las empresas con 10 o más asalariados tiene 20 años o más.
+
+Es la capa «Mercado (INE)» del atlas: dice **dónde buscar** (tamaño del universo, peso sobre el tejido empresarial de cada provincia y cobertura del radar), no qué empresas concretas son. El INE publica tramos (10-19, 20-49) y no publica ventas, así que el corte 12-50 empleados y 7,5-20 M€ se aplica empresa a empresa en la verificación del motor.
+
+Actualizar cuando el INE publique un nuevo DIRCE (una vez al año): `npm run argos:dirce` (consulta la API JSON de `servicios.ine.es`, comprueba que están las 52 provincias y reescribe el fichero; el test `argos/test/dirce.test.mjs` verifica que la suma provincial cuadra con el total nacional).
 
 ## 3 bis. Motor de búsqueda
 
@@ -167,4 +175,4 @@ Argos usa la misma sesión que Telos Advisor (`TELOS_SESSION_SECRET`, usuarios d
 1. Configurar `ANTHROPIC_API_KEY` (y `HUNTER_API_KEY`) y definir 3-5 segmentos piloto en el Motor de búsqueda; revisar a mano las primeras candidatas para afinar fuentes.
 2. Investigar a fondo los Tier A; dejar que la vigilancia mantenga el radar al día.
 3. Ajustar plantillas y peso de señales tras las primeras 30-50 interacciones (tasa de respuesta por canal y servicio).
-4. Posibles ampliaciones: lectura directa de los sumarios diarios del BORME (API de datos abiertos del BOE) para detectar cambios de administrador sin coste de búsqueda, sombreado del atlas con el universo total del INE DIRCE por provincia, integración con calendario para agendar reuniones, y métricas de conversión por plantilla.
+4. Posibles ampliaciones: lectura directa de los sumarios diarios del BORME (API de datos abiertos del BOE) para detectar cambios de administrador sin coste de búsqueda, ubicación de cada empresa por municipio en el mapa (requiere un nomenclátor con coordenadas, p. ej. del CNIG), universo por sector y comunidad autónoma (INE, tabla 82308), integración con calendario para agendar reuniones, y métricas de conversión por plantilla.

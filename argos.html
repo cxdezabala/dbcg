@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Argos — Radar de PyMEs · DBCG</title>
-<meta name="claude:search" content="Panel de prospección comercial de PyMEs españolas: atlas por provincia, ranking por scoring editable, fichas de empresa con sucesión y fuentes, motor de búsqueda en fuentes públicas, secuencias de mensajes y pipeline tipo kanban. Diseño minimalista en blanco y neutros cálidos con tipografía Archivo y un único acento rojo; mapa coroplético en grises. Similar a un CRM o herramienta de lead generation.">
+<meta name="claude:search" content="Panel de prospección comercial de PyMEs españolas: atlas por provincia con el universo oficial de empresas del INE y las empresas del radar, ranking por scoring editable, fichas con sucesión y fuentes, motor de búsqueda en fuentes públicas, secuencias de mensajes y pipeline tipo kanban. Diseño minimalista en blanco y neutros cálidos con tipografía Archivo y un único acento rojo; mapa coroplético en grises. Similar a un CRM o herramienta de lead generation.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -238,6 +238,15 @@ pre.msg{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.6;
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 #root{height:100%}
+.seg-t{display:inline-flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;height:34px;align-self:center}
+.seg-t button{border:0;background:none;padding:0 12px;font-size:13.5px;font-weight:600;color:var(--muted);border-right:1px solid var(--line)}
+.seg-t button:last-child{border-right:0}
+.seg-t button.on{background:var(--text);color:var(--bg)}
+.pfacts{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px}
+.pfacts b{display:block;font-size:24px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.pfacts>div:first-child b{color:var(--accent-ink)}
+.pfacts span{font-size:13px;color:var(--muted)}
+.table tr.sel td{background:var(--accent-50)}
 .table td.num{white-space:nowrap}
 input[type=file]{font-size:14px;color:var(--muted)}
 input[type=file]::file-selector-button{font:600 14px var(--font);height:36px;padding:0 14px;margin-right:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);color:var(--text);cursor:pointer}
@@ -270,6 +279,7 @@ const YEAR = new Date().getFullYear();
 // ---------- utilidades ----------
 const fmtM = v => v == null ? '—' : (v / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + ' M€';
 const fmtN = v => v == null ? '—' : Number(v).toLocaleString('es-ES');
+const fmtP = (v, d = 1) => v == null || isNaN(v) ? '—' : Number(v).toLocaleString('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d }) + ' %';
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 const shortName = n => String(n || '').replace(/,?\s*(S\.?L\.?U?\.?|S\.?A\.?U?\.?|S\.?L\.?L\.?|SOCIEDAD LIMITADA|SOCIEDAD ANONIMA)\s*$/i, '').trim();
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -402,7 +412,10 @@ function App() {
   const notify = useCallback(m => { setToast(m); setTimeout(() => setToast(null), 3200); }, []);
   const update = useCallback(fn => setSt(s => { const n = typeof fn === 'function' ? fn(s) : { ...s, ...fn }; return n; }), []);
 
+  const [dirce, setDirce] = useState(null);
   useEffect(() => { fetch("argos/data/provinces.json").then(r => r.json()).then(setGeo); }, []);
+  // Universo oficial de empresas por provincia (INE, DIRCE). Ver argos/scripts/update-dirce.mjs.
+  useEffect(() => { fetch("argos/data/dirce.json").then(r => r.json()).then(setDirce).catch(() => {}); }, []);
   useEffect(() => { localStorage.setItem(LS_KEY, JSON.stringify(st)); }, [st]);
 
   // Conexión con el servidor (opcional): sesión del asesor + datos en KV.
@@ -494,7 +507,7 @@ function App() {
   const setStage = useCallback((id, stage) => patchCompany(id, c => ({ pipeline: { ...(c.pipeline || {}), stage, updatedAt: new Date().toISOString() } })), [patchCompany]);
 
   const open = openId ? companies.find(c => c.id === openId) : null;
-  const ctx = { st, update, engineData, setEngineData, companies, filtered, filters, setFilters, geo, provById, provByName, server, refreshServer, notify, setOpenId, patchCompany, setStage, setView };
+  const ctx = { st, update, dirce, engineData, setEngineData, companies, filtered, filters, setFilters, geo, provById, provByName, server, refreshServer, notify, setOpenId, patchCompany, setStage, setView };
 
   const dueCount = Object.values(st.enrollments).reduce((n, e) => n + (e.paused || e.replied ? 0 : (e.steps || []).filter(s => (s.status === 'pendiente' || s.status === 'aprobado') && new Date(s.due) <= new Date()).length), 0);
   const porRevisar = engineData.candidates.filter(k => k.estado === 'apta' || k.estado === 'incompleta').length;
@@ -537,8 +550,9 @@ function App() {
           {searchViews.includes(view) && st.companies.length > 0 && <input id="q" className="input search" type="search" placeholder="Buscar empresa o provincia" aria-label="Buscar" value={filters.q} onChange={e => setFilters({ ...filters, q: e.target.value })} />}
         </div>
         {(view === 'atlas' || view === 'ranking') && st.companies.length > 0 && <FilterBar ctx={ctx} />}
+        {view === 'atlas' && st.companies.length === 0 && <FilterBar ctx={ctx} market />}
         <div className="content">
-          {st.companies.length === 0 && dataViews.includes(view) ? <Onboarding ctx={ctx} /> : <>
+          {st.companies.length === 0 && dataViews.includes(view) && view !== 'atlas' ? <Onboarding ctx={ctx} /> : <>
           {view === 'atlas' && <AtlasView ctx={ctx} />}
           {view === 'ranking' && <RankingView ctx={ctx} />}
           {view === 'contactos' && <ContactsView ctx={ctx} />}
@@ -558,7 +572,7 @@ function App() {
 
 // ---------- Filtros ----------
 const EMPTY_FILTERS = { sectores: [], ccaa: '', provincia: '', tiers: [], soloElegibles: true, sucesion: '', canal: '', q: '', etapa: '' };
-function FilterBar({ ctx }) {
+function FilterBar({ ctx, market }) {
   const { filters: f, setFilters, geo } = ctx;
   const set = p => setFilters({ ...f, ...p });
   const ccaas = [...new Set(geo.provinces.map(p => p.ccaa))].sort();
@@ -576,12 +590,12 @@ function FilterBar({ ctx }) {
         <summary>{f.sectores.length ? f.sectores.length === 1 ? SECTOR[f.sectores[0]].label : f.sectores.length + ' sectores' : 'Todos los sectores'}</summary>
         <div className="pop">{C.SECTORS.map(s => <label key={s.id}><input type="checkbox" checked={f.sectores.includes(s.id)} onChange={() => toggle('sectores', s.id)} />{s.label}</label>)}</div>
       </details>
-      <div className="seg" role="group" aria-label="Tier">{['A', 'B', 'C'].map(t => <button key={t} className={f.tiers.includes(t) ? 'on' : ''} aria-pressed={f.tiers.includes(t)} onClick={() => toggle('tiers', t)}>Tier {t}</button>)}</div>
+      {!market && <><div className="seg" role="group" aria-label="Tier">{['A', 'B', 'C'].map(t => <button key={t} className={f.tiers.includes(t) ? 'on' : ''} aria-pressed={f.tiers.includes(t)} onClick={() => toggle('tiers', t)}>Tier {t}</button>)}</div>
       <select id="f-suc" className="select" aria-label="Sucesión" value={f.sucesion} onChange={e => set({ sucesion: e.target.value })}>
         <option value="">Sucesión: todas</option>{Object.entries(S.SUCESION_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
       <select id="f-canal" className="select" aria-label="Canal de contacto" value={f.canal} onChange={e => set({ canal: e.target.value })}>
         <option value="">Canal: todos</option><option value="email">Email del decisor</option><option value="linkedin">LinkedIn del decisor</option><option value="telefono">Sólo teléfono o genérico</option><option value="investigar">Sin contacto</option></select>
-      <label className="tgl"><input type="checkbox" checked={f.soloElegibles} onChange={e => set({ soloElegibles: e.target.checked })} />Cumplen criterios</label>
+      <label className="tgl"><input type="checkbox" checked={f.soloElegibles} onChange={e => set({ soloElegibles: e.target.checked })} />Cumplen criterios</label></>}
       {active ? <button className="clear" onClick={() => setFilters({ ...EMPTY_FILTERS, q: f.q })}>Quitar filtros</button> : null}
     </div>
   );
@@ -606,12 +620,15 @@ function Onboarding({ ctx }) {
 }
 
 // ---------- Atlas ----------
-function SpainMap({ geo, values, metric, selected, onSelect, fmt }) {
+function SpainMap({ geo, values, metric, selected, onSelect, fmt, tip }) {
   const [hover, setHover] = useState(null);
   const wrap = useRef(null);
-  const max = Math.max(1, ...Object.values(values).map(v => v.value || 0));
-  const color = v => !v ? 'var(--m0)' : SEQ[Math.min(SEQ.length - 1, Math.floor((v / max) * (SEQ.length - 0.001)))];
-  const steps = SEQ.map((c, i) => ({ c, from: (max * i) / SEQ.length }));
+  // Escala por cuantiles: cada tono agrupa el mismo número de provincias, así
+  // el mapa se lee aunque Madrid y Barcelona concentren mucho más volumen.
+  const vals = Object.values(values).map(v => v.value || 0).filter(v => v > 0).sort((a, b) => a - b);
+  const max = vals.length ? vals[vals.length - 1] : 1;
+  const breaks = SEQ.map((_, i) => vals.length ? vals[Math.min(vals.length - 1, Math.floor(vals.length * (i + 1) / SEQ.length) - 1)] : 0);
+  const color = v => !v ? 'var(--m0)' : SEQ[Math.max(0, breaks.findIndex(b => v <= b))];
   return (
     <div className="map-wrap" ref={wrap} onMouseLeave={() => setHover(null)}>
       <svg viewBox={`0 0 ${geo.width} ${geo.height}`} role="img" aria-label={'Mapa de España por provincia: ' + metric}>
@@ -622,32 +639,42 @@ function SpainMap({ geo, values, metric, selected, onSelect, fmt }) {
             onMouseMove={e => { const r = wrap.current.getBoundingClientRect(); setHover({ p, v, x: e.clientX - r.left, y: e.clientY - r.top }); }}
             onClick={() => onSelect(selected === p.id ? '' : p.id)} style={{ cursor: 'pointer' }} />;
         })}
-        {geo.provinces.filter(p => (values[p.id] || {}).value >= max * 0.5).map(p => (
-          <text key={'t' + p.id} x={p.cx} y={p.cy} textAnchor="middle" fontSize="12" fontWeight="600" fill="var(--bg)" pointerEvents="none">{values[p.id].count}</text>
+        {geo.provinces.filter(p => vals.length > 4 && (values[p.id] || {}).value >= breaks[SEQ.length - 2] && (values[p.id] || {}).value > 0).map(p => (
+          <text key={'t' + p.id} x={p.cx} y={p.cy} textAnchor="middle" fontSize="12" fontWeight="600" fill="var(--bg)" pointerEvents="none">{fmt(values[p.id].value)}</text>
         ))}
       </svg>
       {hover && (
         <div className="tooltip" style={{ left: Math.min(hover.x + 14, (wrap.current ? wrap.current.clientWidth : 600) - 200), top: hover.y + 14 }}>
           <b>{hover.p.name}</b>
           <div style={{ opacity: .75, marginBottom: 4 }}>{hover.p.ccaa}</div>
-          <div>Empresas: <b style={{ display: 'inline' }}>{fmtN(hover.v.count || 0)}</b></div>
-          <div>Tier A: {fmtN(hover.v.a || 0)} · Score medio: {hover.v.avg ? hover.v.avg.toFixed(1) : '—'}</div>
-          <div>Ventas agregadas: {fmtM(hover.v.ventas || 0)}</div>
-          <div>Sin sucesor: {fmtN(hover.v.sinSuc || 0)}</div>
+          {tip(hover.p.id, hover.v)}
         </div>
       )}
       <div className="legend" style={{ marginTop: 6 }}>
         <span>{metric}:</span>
         <span className="row" style={{ gap: 0 }}><i style={{ background: 'var(--m0)', borderRadius: '2px 0 0 2px' }} />{SEQ.map((c, i) => <i key={i} style={{ background: c, borderRadius: i === SEQ.length - 1 ? '0 2px 2px 0' : 0 }} />)}</span>
-        <span>0 → {fmt(max)}</span>
+        <span>{vals.length ? fmt(vals[0]) + ' → ' + fmt(max) : 'sin datos'} · cada tono reúne el mismo número de provincias</span>
       </div>
     </div>
   );
 }
 
+// Dos capas sobre el mismo mapa:
+//  · Mercado (INE): universo oficial de empresas de 10 a 49 asalariados por
+//    provincia (DIRCE). Existe aunque el radar esté vacío y sirve para decidir
+//    dónde buscar.
+//  · Mi radar: las empresas reales que Argos ya tiene, con su scoring.
+// Desde una provincia se crea un segmento del motor de búsqueda.
 function AtlasView({ ctx }) {
-  const { filtered, filters, setFilters, geo, setOpenId } = ctx;
+  const { filtered, filters, setFilters, geo, setOpenId, dirce, provById, st, update, notify, setView } = ctx;
+  const hasRadar = st.companies.length > 0;
+  const [layerPick, setLayer] = useState(null);
+  const layer = !hasRadar ? 'mercado' : (layerPick || 'radar');
   const [metric, setMetric] = useState('count');
+  const [mMetric, setMMetric] = useState('u');
+  const sel = filters.provincia;
+  const inScope = p => !filters.ccaa || p.ccaa === filters.ccaa;
+
   const agg = useMemo(() => {
     const m = {};
     filtered.forEach(c => {
@@ -656,57 +683,151 @@ function AtlasView({ ctx }) {
       if (c.sc.tier === 'A') a.a++;
       if (c.suc.estado === 'sin_sucesor') a.sinSuc++;
     });
-    Object.values(m).forEach(a => { a.avg = a.count ? a.sum / a.count : 0; });
-    const metricKey = { count: 'count', a: 'a', avg: 'avg', ventas: 'ventas', sinSuc: 'sinSuc' }[metric];
-    Object.values(m).forEach(a => { a.value = a[metricKey]; });
+    Object.values(m).forEach(a => { a.avg = a.count ? a.sum / a.count : 0; a.value = a[metric]; });
     return m;
   }, [filtered, metric]);
-  const METRICS = { count: ['Nº de empresas', fmtN], a: ['Empresas Tier A', fmtN], avg: ['Score medio', v => v.toFixed(0)], ventas: ['Ventas agregadas', fmtM], sinSuc: ['Sin sucesión identificada', fmtN] };
-  const total = filtered.length;
-  const tierA = filtered.filter(c => c.sc.tier === 'A').length;
-  const ventas = filtered.reduce((s, c) => s + (c.ventas || 0), 0);
-  const sinSuc = filtered.filter(c => c.suc.estado === 'sin_sucesor').length;
-  const conEmail = filtered.filter(c => c.plan.canal === 'email').length;
+
+  const mkt = useMemo(() => {
+    const m = {};
+    if (!dirce) return m;
+    geo.provinces.forEach(p => {
+      const d = dirce.provincias[p.id];
+      if (!d || !inScope(p)) return;
+      const u = d.e10_19 + d.e20_49, r = (agg[p.id] || {}).count || 0;
+      const o = { u, e10: d.e10_19, e20: d.e20_49, e50: d.e50_99, total: d.total, peso: d.total ? u / d.total * 100 : 0, radar: r, cob: u ? r / u * 100 : 0 };
+      o.value = o[mMetric];
+      m[p.id] = o;
+    });
+    return m;
+  }, [dirce, agg, mMetric, filters.ccaa, geo]);
+
+  const R_METRICS = { count: ['Empresas en el radar', fmtN], a: ['Empresas Tier A', fmtN], avg: ['Score medio', v => v.toFixed(0)], ventas: ['Ventas agregadas', fmtM], sinSuc: ['Sin sucesión identificada', fmtN] };
+  const M_METRICS = { u: ['Empresas de 10 a 49 asalariados', fmtN], e10: ['De 10 a 19 asalariados', fmtN], e20: ['De 20 a 49 asalariados', fmtN], peso: ['Peso en el tejido empresarial', v => fmtP(v)], ...(hasRadar ? { cob: ['Cobertura del radar', v => fmtP(v, 2)] } : {}) };
+  const isM = layer === 'mercado';
+  const values = isM ? mkt : agg;
+  const [mLabel, mFmt] = isM ? (M_METRICS[mMetric] || M_METRICS.u) : R_METRICS[metric];
+
+  // Ámbito de las cifras: provincia seleccionada, comunidad o España.
+  const scopeIds = geo.provinces.filter(p => sel ? p.id === sel : inScope(p)).map(p => p.id);
+  const scopeName = sel ? provById[sel].name : filters.ccaa || 'España';
+  const sumM = k => scopeIds.reduce((n, id) => n + ((mkt[id] || {})[k] || 0), 0);
+  const uScope = sumM('u');
+  const inSel = filtered.filter(c => scopeIds.includes(c.provincia));
+  const edad = dirce && dirce.edadNacional;
+  const pct20 = edad ? (edad.e10_19.mas20 + edad.e20mas.mas20) / (edad.e10_19.total + edad.e20mas.total) * 100 : null;
+
+  const total = inSel.length;
+  const tierA = inSel.filter(c => c.sc.tier === 'A').length;
+  const ventas = inSel.reduce((s, c) => s + (c.ventas || 0), 0);
+  const sinSuc = inSel.filter(c => c.suc.estado === 'sin_sucesor').length;
+  const conEmail = inSel.filter(c => c.plan.canal === 'email').length;
   const bySector = C.SECTORS.map(s => ({ ...s, n: filtered.filter(c => c.sector === s.id).length })).sort((a, b) => b.n - a.n);
   const maxSec = Math.max(1, ...bySector.map(s => s.n));
-  const byProv = Object.entries(agg).map(([id, a]) => ({ id, name: (ctx.provById[id] || {}).name, ccaa: (ctx.provById[id] || {}).ccaa, ...a })).sort((a, b) => b.count - a.count);
-  const sel = filters.provincia;
-  const selList = filtered.filter(c => !sel || c.provincia === sel).sort((a, b) => b.sc.score - a.sc.score).slice(0, 8);
+  const rows = geo.provinces.filter(inScope).map(p => ({ id: p.id, name: p.name, ccaa: p.ccaa, m: mkt[p.id] || {}, r: agg[p.id] || { count: 0, a: 0, avg: 0, sinSuc: 0 } }))
+    .sort((a, b) => isM ? (b.m.u || 0) - (a.m.u || 0) : b.r.count - a.r.count || (b.m.u || 0) - (a.m.u || 0));
+  const topList = inSel.sort((a, b) => b.sc.score - a.sc.score).slice(0, 8);
+
+  const sector = filters.sectores.length === 1 ? filters.sectores[0] : '';
+  const segExists = (st.motor.segmentos || []).some(x => x.provinciaId === sel && (x.sectorId || '') === sector);
+  const createSegment = () => {
+    const p = provById[sel];
+    if (!segExists) update(s => ({ ...s, motor: { ...s.motor, segmentos: [...(s.motor.segmentos || []), { id: 'seg-' + Date.now().toString(36), sectorId: sector, sectorNombre: sector ? SECTOR[sector].label : '', provinciaId: p.id, provinciaNombre: p.name, ccaa: p.ccaa, frecuenciaDias: 30, activo: true }] } }));
+    notify(segExists ? 'Ese segmento ya existe en el motor' : 'Segmento creado: ' + (sector ? SECTOR[sector].label + ' · ' : '') + p.name);
+    setView('motor');
+  };
+  const pick = id => setFilters({ ...filters, provincia: id });
+
+  const tip = (id, v) => isM ? <>
+    <div>10 a 49 asalariados: <b style={{ display: 'inline' }}>{fmtN(v.u || 0)}</b></div>
+    <div>10-19: {fmtN(v.e10 || 0)} · 20-49: {fmtN(v.e20 || 0)}</div>
+    <div>Peso en el tejido: {fmtP(v.peso || 0)}</div>
+    {hasRadar && <div>En tu radar: {fmtN(v.radar || 0)} ({fmtP(v.cob || 0, 2)})</div>}
+  </> : <>
+    <div>En el radar: <b style={{ display: 'inline' }}>{fmtN(v.count || 0)}</b></div>
+    <div>Tier A: {fmtN(v.a || 0)} · Score medio: {v.avg ? v.avg.toFixed(1) : '—'}</div>
+    <div>Ventas agregadas: {fmtM(v.ventas || 0)}</div>
+    <div>Sin sucesión identificada: {fmtN(v.sinSuc || 0)}</div>
+    {mkt[id] && <div style={{ opacity: .75 }}>Universo INE 10-49: {fmtN(mkt[id].u)}</div>}
+  </>;
+
   return (
     <>
+      {!hasRadar && <div className="banner info"><div><b>Tu radar aún está vacío, así que el mapa muestra el mercado total según el INE.</b> Pulsa una provincia y crea un segmento: el motor de búsqueda buscará en ella empresas reales que cumplan tus criterios.</div></div>}
       <div className="kpis">
-        <div><div className="v">{fmtN(total)}</div><div className="l">Empresas objetivo</div></div>
-        <div><div className="v acc">{fmtN(tierA)}</div><div className="l">Tier A · score ≥ {ctx.st.config.tiers.A}</div></div>
-        <div><div className="v">{total ? Math.round(sinSuc / total * 100) : 0}%</div><div className="l">Sin sucesión identificada · {fmtN(sinSuc)}</div></div>
-        <div><div className="v">{total ? Math.round(conEmail / total * 100) : 0}%</div><div className="l">Con email del decisor</div></div>
-        <div><div className="v">{fmtM(ventas)}</div><div className="l">Ventas agregadas</div></div>
+        {isM ? <>
+          <div><div className="v">{fmtN(uScope)}</div><div className="l">Empresas de 10 a 49 asalariados · {scopeName}</div></div>
+          <div><div className="v">{fmtN(sumM('e10'))}</div><div className="l">De 10 a 19 asalariados</div></div>
+          <div><div className="v">{fmtN(sumM('e20'))}</div><div className="l">De 20 a 49 asalariados</div></div>
+          {pct20 != null && <div><div className="v">{fmtP(pct20, 0)}</div><div className="l">Con 20 años o más (dato nacional, 10+ asalariados)</div></div>}
+          <div><div className="v acc">{fmtN(total)}</div><div className="l">En tu radar{uScope ? ' · ' + fmtP(total / uScope * 100, 2) + ' del universo' : ''}</div></div>
+        </> : <>
+          <div><div className="v">{fmtN(total)}</div><div className="l">Empresas objetivo · {scopeName}</div></div>
+          <div><div className="v acc">{fmtN(tierA)}</div><div className="l">Tier A · score ≥ {st.config.tiers.A}</div></div>
+          <div><div className="v">{fmtP(total ? sinSuc / total * 100 : 0, 0)}</div><div className="l">Sin sucesión identificada · {fmtN(sinSuc)}</div></div>
+          <div><div className="v">{fmtP(total ? conEmail / total * 100 : 0, 0)}</div><div className="l">Con email del decisor</div></div>
+          <div><div className="v">{fmtM(ventas)}</div><div className="l">Ventas agregadas</div></div>
+        </>}
       </div>
       <div className="grid g-atlas">
         <div className="card">
-          <div className="card-h"><h3>{sel ? ctx.provById[sel].name : 'Concentración por provincia'}</h3><span className="hint">{sel ? <a href="#" onClick={e => { e.preventDefault(); setFilters({ ...filters, provincia: '' }); }}>Ver toda España</a> : 'Pulsa una provincia para filtrar'}</span><div style={{ flex: 1 }} />
-            <select id="metric" className="select" aria-label="Métrica del mapa" style={{ width: 'auto' }} value={metric} onChange={e => setMetric(e.target.value)}>{Object.entries(METRICS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select></div>
-          <div className="card-b"><SpainMap geo={geo} values={agg} metric={METRICS[metric][0]} fmt={METRICS[metric][1]} selected={sel} onSelect={id => setFilters({ ...filters, provincia: id })} /></div>
+          <div className="card-h">
+            {hasRadar && <div className="seg-t" role="group" aria-label="Capa del mapa">{[['mercado', 'Mercado (INE)'], ['radar', 'Mi radar']].map(([k, l]) => <button key={k} className={layer === k ? 'on' : ''} aria-pressed={layer === k} onClick={() => setLayer(k)}>{l}</button>)}</div>}
+            {!hasRadar && <h3>Mercado por provincia</h3>}
+            <span className="hint">{sel ? <a href="#" onClick={e => { e.preventDefault(); pick(''); }}>Ver {filters.ccaa || 'toda España'}</a> : 'Pulsa una provincia'}</span>
+            <div style={{ flex: 1 }} />
+            {isM ? <select id="metric-m" className="select" aria-label="Métrica del mapa" style={{ width: 'auto' }} value={mMetric} onChange={e => setMMetric(e.target.value)}>{Object.entries(M_METRICS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
+              : <select id="metric" className="select" aria-label="Métrica del mapa" style={{ width: 'auto' }} value={metric} onChange={e => setMetric(e.target.value)}>{Object.entries(R_METRICS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>}
+          </div>
+          <div className="card-b">
+            {isM && !dirce ? <div className="empty"><span className="spin" /> Cargando datos del INE…</div> :
+              <SpainMap geo={geo} values={values} metric={mLabel} fmt={mFmt} selected={sel} onSelect={pick} tip={tip} />}
+            {isM && dirce && <div className="xs muted" style={{ marginTop: 8 }}>Fuente: <a href={dirce.url} target="_blank" rel="noopener">{dirce.fuente}</a>, empresas activas a {dirce.fecha}. El INE publica tramos de 10 a 19 y de 20 a 49 asalariados; no publica el corte exacto de 12 a 50 ni las ventas, que se verifican empresa a empresa.</div>}
+          </div>
         </div>
         <div className="col-r grid" style={{ alignContent: 'start' }}>
-          <div className="card">
-            <div className="card-h"><h3>{sel ? 'Prioridad en ' + ctx.provById[sel].name : 'Prioridad en España'}</h3><div style={{ flex: 1 }} /><a href="#" className="small" onClick={e => { e.preventDefault(); ctx.setView('ranking'); }}>Ver todas</a></div>
-            <div className="card-b" style={{ padding: '6px 20px 12px' }}>
-              {selList.length === 0 && <div className="empty">Sin empresas con estos filtros</div>}
-              {selList.map(c => (
-                <div key={c.id} className="row" style={{ padding: '10px 0', borderBottom: '1px solid var(--line-2)', cursor: 'pointer', gap: 12 }} onClick={() => setOpenId(c.id)}>
-                  <span className={'tier tier-' + (c.sc.tier || 'x')}>{c.sc.tier || '–'}</span>
-                  <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</div>
-                    <div className="xs muted">{c.sectorNombre} · {c.provinciaNombre} · {fmtM(c.ventas)} · {c.empleados} emp.</div></div>
-                  <b>{c.sc.score.toFixed(0)}</b>
-                </div>
-              ))}
+          {sel ? <div className="card">
+            <div className="card-h"><h3>{provById[sel].name}</h3><span className="hint">{provById[sel].ccaa}</span></div>
+            <div className="card-b">
+              {mkt[sel] && <div className="pfacts">
+                <div><b>{fmtN(mkt[sel].u)}</b><span>empresas de 10 a 49 asalariados</span></div>
+                <div><b>{fmtN(mkt[sel].e10)}</b><span>de 10 a 19</span></div>
+                <div><b>{fmtN(mkt[sel].e20)}</b><span>de 20 a 49</span></div>
+                <div><b>{fmtN((agg[sel] || {}).count || 0)}</b><span>en tu radar ({fmtP(mkt[sel].cob || 0, 2)})</span></div>
+              </div>}
+              <button className="btn btn-p" style={{ width: '100%', marginTop: 14 }} onClick={createSegment}>{segExists ? 'Ver el segmento en el motor' : 'Buscar empresas aquí' + (sector ? ' · ' + SECTOR[sector].label : '')}</button>
+              <div className="xs muted" style={{ marginTop: 6 }}>{sector ? 'Usa el sector filtrado.' : 'Filtra un sector arriba para acotar la búsqueda.'} El motor busca en asociaciones, cámaras, premios, rankings, BORME y prensa de la provincia.</div>
             </div>
+          </div> : null}
+          <div className="card">
+            {topList.length ? <>
+              <div className="card-h"><h3>Prioridad en {scopeName}</h3><div style={{ flex: 1 }} /><a href="#" className="small" onClick={e => { e.preventDefault(); setView('ranking'); }}>Ver todas</a></div>
+              <div className="card-b" style={{ padding: '6px 20px 12px' }}>
+                {topList.map(c => (
+                  <div key={c.id} className="row" style={{ padding: '10px 0', borderBottom: '1px solid var(--line-2)', cursor: 'pointer', gap: 12 }} onClick={() => setOpenId(c.id)}>
+                    <span className={'tier tier-' + (c.sc.tier || 'x')}>{c.sc.tier || '–'}</span>
+                    <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</div>
+                      <div className="xs muted">{c.sectorNombre} · {c.provinciaNombre} · {fmtM(c.ventas)} · {c.empleados ?? '—'} emp.</div></div>
+                    <b>{c.sc.score.toFixed(0)}</b>
+                  </div>
+                ))}
+              </div>
+            </> : <>
+              <div className="card-h"><h3>Dónde hay más mercado</h3><span className="hint">Empresas de 10 a 49 asalariados</span></div>
+              <div className="card-b" style={{ paddingTop: 8 }}>
+                {rows.filter(r => r.m.u).slice(0, sel ? 6 : 10).map(r => {
+                  const mx = (rows[0] && rows[0].m.u) || 1;
+                  return <div key={r.id} className={'hbar' + (r.id === sel ? ' on' : '')} style={{ gridTemplateColumns: 'minmax(0,130px) minmax(0,1fr) 56px', cursor: 'pointer' }} onClick={() => pick(r.id)}>
+                    <span>{r.name}</span><div className="track"><div className="fill" style={{ width: (r.m.u / mx * 100) + '%' }} /></div><span className="num">{fmtN(r.m.u)}</span>
+                  </div>;
+                })}
+              </div>
+            </>}
           </div>
         </div>
       </div>
-      <div className="grid g-2">
-        <div className="card">
-          <div className="card-h"><h3>Distribución por sector</h3><span className="hint">Clic para filtrar</span></div>
+      <div className={hasRadar ? 'grid g-2' : 'grid'}>
+        {hasRadar && <div className="card">
+          <div className="card-h"><h3>Radar por sector</h3><span className="hint">Pulsa para filtrar</span></div>
           <div className="card-b">
             {bySector.map(s => (
               <div key={s.id} className={'hbar' + (filters.sectores.includes(s.id) ? ' on' : '')} style={{ cursor: 'pointer', fontWeight: filters.sectores.includes(s.id) ? 700 : 400 }} onClick={() => setFilters({ ...filters, sectores: filters.sectores.includes(s.id) ? filters.sectores.filter(x => x !== s.id) : [...filters.sectores, s.id] })} title={s.cnae}>
@@ -714,15 +835,20 @@ function AtlasView({ ctx }) {
               </div>
             ))}
           </div>
-        </div>
+        </div>}
         <div className="card">
-          <div className="card-h"><h3>Ranking por provincia</h3><span className="hint">El mapa en tabla</span></div>
-          <div className="tw" style={{ maxHeight: 420, overflowY: 'auto', marginTop: 8 }}>
+          <div className="card-h"><h3>Provincias</h3><span className="hint">Universo INE frente a lo que ya tienes en el radar</span></div>
+          <div className="tw" style={{ maxHeight: 460, overflowY: 'auto', marginTop: 8 }}>
             <table className="table">
-              <thead><tr><th>Provincia</th><th className="num">Empresas</th><th className="num">Tier A</th><th className="num">Score medio</th><th className="num">Sin sucesor</th></tr></thead>
-              <tbody>{byProv.map(p => (
-                <tr key={p.id} className="click" onClick={() => setFilters({ ...filters, provincia: p.id })}>
-                  <td><b>{p.name}</b> <span className="xs muted">{p.ccaa}</span></td><td className="num">{p.count}</td><td className="num">{p.a}</td><td className="num">{p.avg.toFixed(1)}</td><td className="num">{p.sinSuc}</td>
+              <thead><tr><th>Provincia</th><th className="num">10 a 49 asal.</th><th className="num">Peso</th><th className="num">En radar</th><th className="num">Cobertura</th>{hasRadar && <><th className="num">Tier A</th><th className="num">Score medio</th></>}</tr></thead>
+              <tbody>{rows.map(p => (
+                <tr key={p.id} className={'click' + (p.id === sel ? ' sel' : '')} onClick={() => pick(p.id === sel ? '' : p.id)}>
+                  <td><b>{p.name}</b> <span className="xs muted">{p.ccaa}</span></td>
+                  <td className="num">{p.m.u != null ? fmtN(p.m.u) : '—'}</td>
+                  <td className="num">{p.m.peso != null ? fmtP(p.m.peso) : '—'}</td>
+                  <td className="num">{fmtN(p.r.count)}</td>
+                  <td className="num">{p.m.u ? fmtP(p.r.count / p.m.u * 100, 2) : '—'}</td>
+                  {hasRadar && <><td className="num">{p.r.a}</td><td className="num">{p.r.count ? p.r.avg.toFixed(1) : '—'}</td></>}
                 </tr>))}</tbody>
             </table>
           </div>
