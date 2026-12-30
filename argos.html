@@ -316,23 +316,7 @@ async function api(path, body) {
   return j;
 }
 
-function cnaeToSector(code) {
-  const n = parseInt(String(code || '').replace(/\D/g, '').slice(0, 2), 10);
-  if (isNaN(n)) return null;
-  if (n <= 3 || n === 10 || n === 11 || n === 12) return 'agro';
-  if (n === 21) return 'sanidad';
-  if (n >= 13 && n <= 33) return 'industria';
-  if (n >= 35 && n <= 39) return 'energia';
-  if (n >= 41 && n <= 43) return 'construccion';
-  if (n === 46) return 'mayorista';
-  if (n === 45 || n === 47) return 'minorista';
-  if (n >= 49 && n <= 53) return 'logistica';
-  if (n === 55 || n === 56 || n === 79) return 'hosteleria';
-  if (n >= 58 && n <= 63) return 'tic';
-  if (n >= 69 && n <= 75) return 'profesionales';
-  if (n >= 86 && n <= 88) return 'sanidad';
-  return 'servicios_empresa';
-}
+const cnaeToSector = code => C.sectorOfCnae(code);
 
 // ---------- CSV ----------
 function parseCSV(text) {
@@ -768,22 +752,36 @@ function AtlasView({ ctx }) {
     return m;
   }, [filtered, metric]);
 
+  // Con un sector filtrado, el INE no da empresas por provincia y sector:
+  // se usan los locales (establecimientos) de ese sector (tabla 82319).
+  const secs = filters.sectores;
+  const bySec = secs.length > 0 && dirce && dirce.sectores;
+  const unit = bySec ? 'locales' : 'empresas';
+  const secName = secs.map(id => SECTOR[id].label).join(', ');
   const mkt = useMemo(() => {
     const m = {};
     if (!dirce) return m;
     geo.provinces.forEach(p => {
       const d = dirce.provincias[p.id];
       if (!d || !inScope(p)) return;
-      const u = d.e10_19 + d.e20_49, r = (agg[p.id] || {}).count || 0;
-      const o = { u, e10: d.e10_19, e20: d.e20_49, e50: d.e50_99, total: d.total, peso: d.total ? u / d.total * 100 : 0, radar: r, cob: u ? r / u * 100 : 0 };
+      let e10 = d.e10_19, e20 = d.e20_49, base = d.total;
+      if (bySec) {
+        const ps = dirce.sectores.provincias[p.id] || {};
+        e10 = secs.reduce((n, id) => n + ((ps[id] || {}).e10_19 || 0), 0);
+        e20 = secs.reduce((n, id) => n + ((ps[id] || {}).e20_49 || 0), 0);
+        base = Object.values(ps).reduce((n, o) => n + o.e10_19 + o.e20_49, 0);
+      }
+      const u = e10 + e20, r = (agg[p.id] || {}).count || 0;
+      const o = { u, e10, e20, e50: d.e50_99, total: d.total, peso: base ? u / base * 100 : 0, radar: r, cob: u ? r / u * 100 : 0 };
       o.value = o[mMetric];
       m[p.id] = o;
     });
     return m;
-  }, [dirce, agg, mMetric, filters.ccaa, geo]);
+  }, [dirce, agg, mMetric, filters.ccaa, geo, secs.join()]);
 
   const R_METRICS = { count: ['Empresas en el radar', fmtN], a: ['Empresas Tier A', fmtN], avg: ['Score medio', v => v.toFixed(0)], ventas: ['Ventas agregadas', fmtM], sinSuc: ['Sin sucesión identificada', fmtN] };
-  const M_METRICS = { u: ['Empresas de 10 a 49 asalariados', fmtN], e10: ['De 10 a 19 asalariados', fmtN], e20: ['De 20 a 49 asalariados', fmtN], peso: ['Peso en el tejido empresarial', v => fmtP(v)], ...(hasRadar ? { cob: ['Cobertura del radar', v => fmtP(v, 2)] } : {}) };
+  const Unit = bySec ? 'Locales' : 'Empresas';
+  const M_METRICS = { u: [Unit + ' de 10 a 49 asalariados', fmtN], e10: ['De 10 a 19 asalariados', fmtN], e20: ['De 20 a 49 asalariados', fmtN], peso: [bySec ? 'Peso del sector en la provincia' : 'Peso en el tejido empresarial', v => fmtP(v)], ...(hasRadar ? { cob: ['Cobertura del radar', v => fmtP(v, 2)] } : {}) };
   const isM = layer === 'mercado';
   const values = isM ? mkt : agg;
   const [mLabel, mFmt] = isM ? (M_METRICS[mMetric] || M_METRICS.u) : R_METRICS[metric];
@@ -811,9 +809,9 @@ function AtlasView({ ctx }) {
   const pick = id => setFilters({ ...filters, provincia: id });
 
   const tip = (id, v) => isM ? <>
-    <div>10 a 49 asalariados: <b style={{ display: 'inline' }}>{fmtN(v.u || 0)}</b></div>
+    <div>{Unit} de 10 a 49 asalariados: <b style={{ display: 'inline' }}>{fmtN(v.u || 0)}</b></div>
     <div>10-19: {fmtN(v.e10 || 0)} · 20-49: {fmtN(v.e20 || 0)}</div>
-    <div>Peso en el tejido: {fmtP(v.peso || 0)}</div>
+    <div>{bySec ? 'Peso del sector' : 'Peso en el tejido'}: {fmtP(v.peso || 0)}</div>
     {prog.porProvincia[id] && <div style={{ opacity: .75 }}>Motor: {prog.porProvincia[id].hechas} de {prog.porProvincia[id].total} búsquedas</div>}
     {hasRadar && <div>En tu radar: {fmtN(v.radar || 0)} ({fmtP(v.cob || 0, 2)})</div>}
   </> : <>
@@ -829,7 +827,7 @@ function AtlasView({ ctx }) {
 
       <div className="kpis">
         {isM ? <>
-          <div><div className="v">{fmtN(uScope)}</div><div className="l">Empresas de 10 a 49 asalariados · {scopeName}</div></div>
+          <div><div className="v">{fmtN(uScope)}</div><div className="l">{Unit} de 10 a 49 asalariados · {scopeName}{bySec ? ' · ' + secName : ''}</div></div>
           <div><div className="v">{fmtN(sumM('e10'))}</div><div className="l">De 10 a 19 asalariados</div></div>
           <div><div className="v">{fmtN(sumM('e20'))}</div><div className="l">De 20 a 49 asalariados</div></div>
           {pct20 != null && <div><div className="v">{fmtP(pct20, 0)}</div><div className="l">Con 20 años o más (dato nacional, 10+ asalariados)</div></div>}
@@ -855,7 +853,8 @@ function AtlasView({ ctx }) {
           <div className="card-b">
             {isM && !dirce ? <div className="empty"><span className="spin" /> Cargando datos del INE…</div> :
               <SpainMap geo={geo} values={values} metric={mLabel} fmt={mFmt} selected={sel} onSelect={pick} tip={tip} />}
-            {isM && dirce && <div className="xs muted" style={{ marginTop: 8 }}>Fuente: <a href={dirce.url} target="_blank" rel="noopener">{dirce.fuente}</a>, empresas activas a {dirce.fecha}. El INE publica tramos de 10 a 19 y de 20 a 49 asalariados; no publica el corte exacto de 12 a 50 ni las ventas, que se verifican empresa a empresa.</div>}
+            {isM && dirce && bySec && <div className="banner info" style={{ marginTop: 10 }}><div><b>{secName}:</b> el INE no publica empresas por provincia y sector, así que con un sector filtrado el mapa cuenta <b>locales</b> (establecimientos) con 10 a 49 asalariados: una empresa con varias sedes cuenta una vez por sede. {dirce.sectores.nota.split('. ').slice(1).join('. ')}</div></div>}
+            {isM && dirce && <div className="xs muted" style={{ marginTop: 8 }}>Fuente: <a href={dirce.url} target="_blank" rel="noopener">{bySec ? dirce.sectores.fuente : dirce.fuente}</a>, datos a {dirce.fecha}. El INE publica tramos de 10 a 19 y de 20 a 49 asalariados; no publica el corte exacto de 12 a 50 ni las ventas, que se verifican empresa a empresa.</div>}
           </div>
         </div>
         <div className="col-r grid" style={{ alignContent: 'start' }}>
@@ -863,7 +862,7 @@ function AtlasView({ ctx }) {
             <div className="card-h"><h3>{provById[sel].name}</h3><span className="hint">{provById[sel].ccaa}</span></div>
             <div className="card-b">
               {mkt[sel] && <div className="pfacts">
-                <div><b>{fmtN(mkt[sel].u)}</b><span>empresas de 10 a 49 asalariados</span></div>
+                <div><b>{fmtN(mkt[sel].u)}</b><span>{unit} de 10 a 49 asalariados{bySec ? ' · ' + secName : ''}</span></div>
                 <div><b>{fmtN(mkt[sel].e10)}</b><span>de 10 a 19</span></div>
                 <div><b>{fmtN(mkt[sel].e20)}</b><span>de 20 a 49</span></div>
                 <div><b>{fmtN((agg[sel] || {}).count || 0)}</b><span>en tu radar ({fmtP(mkt[sel].cob || 0, 2)})</span></div>
@@ -887,7 +886,7 @@ function AtlasView({ ctx }) {
                 ))}
               </div>
             </> : <>
-              <div className="card-h"><h3>Dónde hay más mercado</h3><span className="hint">Empresas de 10 a 49 asalariados</span></div>
+              <div className="card-h"><h3>Dónde hay más mercado</h3><span className="hint">{Unit} de 10 a 49 asalariados{bySec ? ' · ' + secName : ''}</span></div>
               <div className="card-b" style={{ paddingTop: 8 }}>
                 {rows.filter(r => r.m.u).slice(0, sel ? 6 : 10).map(r => {
                   const mx = (rows[0] && rows[0].m.u) || 1;
@@ -915,7 +914,7 @@ function AtlasView({ ctx }) {
           <div className="card-h"><h3>Provincias</h3><span className="hint">Universo INE frente a lo que ya tienes en el radar</span></div>
           <div className="tw" style={{ maxHeight: 460, overflowY: 'auto', marginTop: 8 }}>
             <table className="table">
-              <thead><tr><th>Provincia</th><th className="num">10 a 49 asal.</th><th className="num">Peso</th><th className="num">En radar</th><th className="num">Cobertura</th>{hasRadar && <><th className="num">Tier A</th><th className="num">Score medio</th></>}</tr></thead>
+              <thead><tr><th>Provincia</th><th className="num">{Unit} 10-49</th><th className="num">{bySec ? 'Peso sector' : 'Peso'}</th><th className="num">En radar</th><th className="num">Cobertura</th>{hasRadar && <><th className="num">Tier A</th><th className="num">Score medio</th></>}</tr></thead>
               <tbody>{rows.map(p => (
                 <tr key={p.id} className={'click' + (p.id === sel ? ' sel' : '')} onClick={() => pick(p.id === sel ? '' : p.id)}>
                   <td><b>{p.name}</b> <span className="xs muted">{p.ccaa}</span></td>

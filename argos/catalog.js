@@ -93,5 +93,24 @@
     { id: 'descartada', label: 'Descartada' }
   ];
 
-  return { SECTORS: SECTORS, SERVICES: SERVICES, TEMPLATES: TEMPLATES, CHANNEL_TEMPLATES: CHANNEL_TEMPLATES, STAGES: STAGES, suggestService: suggestService };
+  // División CNAE (2 dígitos) → sector de Argos. Se usa al importar CSV y
+  // para agrupar las divisiones del INE (DIRCE) por sector.
+  function sectorOfCnae(code) {
+    var n = parseInt(String(code == null ? '' : code).replace(/\D/g, '').slice(0, 2), 10);
+    if (isNaN(n)) return null;
+    if (n <= 3 || n === 10 || n === 11 || n === 12) return 'agro';
+    if (n === 21) return 'sanidad';
+    if (n >= 13 && n <= 33) return 'industria';
+    if (n >= 35 && n <= 39) return 'energia';
+    if (n >= 41 && n <= 43) return 'construccion';
+    if (n === 46) return 'mayorista';
+    if (n === 45 || n === 47) return 'minorista';
+    if (n >= 49 && n <= 53) return 'logistica';
+    if (n === 55 || n === 56 || n === 79) return 'hosteleria';
+    if (n >= 58 && n <= 63) return 'tic';
+    if (n >= 69 && n <= 75) return 'profesionales';
+    if (n >= 86 && n <= 88) return 'sanidad';
+    return 'servicios_empresa';
+  }
+  return { sectorOfCnae: sectorOfCnae, SECTORS: SECTORS, SERVICES: SERVICES, TEMPLATES: TEMPLATES, CHANNEL_TEMPLATES: CHANNEL_TEMPLATES, STAGES: STAGES, suggestService: suggestService };
 });
