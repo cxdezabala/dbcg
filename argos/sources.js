@@ -290,9 +290,21 @@
       .filter(function (x) { return x.u > 0; }).sort(function (a, b) { return b.u - a.u; });
     var base = function (x) { return { provinciaId: x.p.id, provinciaNombre: x.p.name, ccaa: x.p.ccaa, universo: x.u, frecuenciaDias: rep, activo: true }; };
     var units = provs.map(function (x) { return Object.assign(base(x), { id: 'auto-' + x.p.id + '-todos', sectorId: '', sectorNombre: '', fase: 1 }); });
+    // Fase 2: provincia × sector en las provincias grandes. Con los locales
+    // del INE por sector (dirce.sectores) se ordena por tamaño del sector en
+    // la provincia y se omiten los cruces sin ningún local de 10 a 49.
+    var secData = dirce.sectores && dirce.sectores.provincias;
+    var f2 = [];
     provs.filter(function (x) { return x.u >= minU; }).forEach(function (x) {
-      (sectors || []).forEach(function (sc) { units.push(Object.assign(base(x), { id: 'auto-' + x.p.id + '-' + sc.id, sectorId: sc.id, sectorNombre: sc.label, fase: 2 })); });
+      var ps = secData ? (secData[x.p.id] || {}) : null;
+      (sectors || []).forEach(function (sc) {
+        var us = ps ? ((ps[sc.id] || {}).e10_19 || 0) + ((ps[sc.id] || {}).e20_49 || 0) : null;
+        if (ps && !us) return;
+        f2.push(Object.assign(base(x), { id: 'auto-' + x.p.id + '-' + sc.id, sectorId: sc.id, sectorNombre: sc.label, universoSector: us, fase: 2 }));
+      });
     });
+    if (secData) f2.sort(function (a, b) { return b.universoSector - a.universoSector; });
+    units = units.concat(f2);
     return units.concat((m.segmentos || []).filter(function (s) { return s.activo !== false; }));
   }
   // Progreso del plan por provincia: búsquedas hechas / totales.

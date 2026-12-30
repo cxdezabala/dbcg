@@ -68,6 +68,8 @@ El total se normaliza sobre la suma de pesos, así que nunca supera 100. Tiers: 
 
 Es la capa «Mercado (INE)» del atlas: dice **dónde buscar** (tamaño del universo, peso sobre el tejido empresarial de cada provincia y cobertura del radar), no qué empresas concretas son. El INE publica tramos (10-19, 20-49) y no publica ventas, así que el corte 12-50 empleados y 7,5-20 M€ se aplica empresa a empresa en la verificación del motor.
 
+**Por sector.** El INE no publica empresas por provincia *y* sector. Lo más cercano es la tabla 82319, «Locales por provincia, actividad principal (divisiones CNAE 2025) y estrato de asalariados», que `dirce.json` guarda agrupada por sector de Argos (`sectores`). Al filtrar un sector, el mapa pasa a contar **locales** (establecimientos) de 10 a 49 asalariados y lo indica en pantalla: una empresa con varias sedes cuenta una vez por sede, y el DIRCE no incluye la agricultura, así que Agroalimentario cubre sólo la industria de alimentación, bebidas y tabaco. El motor usa estos datos para ordenar sus búsquedas por sector: en cada provincia grande, primero los sectores con más locales.
+
 Actualizar cuando el INE publique un nuevo DIRCE (una vez al año): `npm run argos:dirce` (consulta la API JSON de `servicios.ine.es`, comprueba que están las 52 provincias y reescribe el fichero; el test `argos/test/dirce.test.mjs` verifica que la suma provincial cuadra con el total nacional).
 
 ## 3 bis. Motor de búsqueda

@@ -87,6 +87,8 @@ test('plan automático: todas las provincias por tamaño de mercado y, en las ma
   for (let i = 1; i < fase1.length; i++) assert.ok(fase1[i - 1].universo >= fase1[i].universo);
   const fase2 = plan.filter(u => u.fase === 2);
   assert.ok(fase2.length > 0 && fase2.every(u => u.universo >= 1000 && u.sectorId));
+  for (let i = 1; i < fase2.length; i++) assert.ok(fase2[i - 1].universoSector >= fase2[i].universoSector, 'fase 2 ordenada por tamaño del sector');
+  assert.ok(fase2.every(u => u.universoSector > 0));
   assert.equal(new Set(plan.map(u => u.id)).size, plan.length, 'ids únicos');
   const due = SRC.dueSegments(plan, { segmentos: { [plan[0].id]: { ultima: new Date().toISOString() } } });
   assert.equal(due[0].id, plan[1].id, 'lo hecho recientemente no se repite; sigue el orden del plan');
