@@ -156,7 +156,7 @@ Argos usa la misma sesión que Telos Advisor (`TELOS_SESSION_SECRET`, usuarios d
 
 | Variable | Para qué | Obligatoria |
 |---|---|---|
-| `OPENAI_API_KEY` | Motor de búsqueda, investigación y personalización con OpenAI (modelo: `ARGOS_OPENAI_MODEL`, por defecto `gpt-5-mini`) | Para la IA y el motor |
+| `OPENAI_API_KEY` | Motor de búsqueda, investigación y personalización con OpenAI (modelo: `ARGOS_OPENAI_MODEL`; si no se define, el «mini» más reciente disponible en la cuenta) | Para la IA y el motor |
 | `ARGOS_MODEL` | Modelo (por defecto `claude-opus-5-5`) | No |
 | `HUNTER_API_KEY` | Emails publicados y verificación | Para buscar emails |
 | `APOLLO_API_KEY` | Decisores por dominio | No |
