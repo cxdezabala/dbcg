@@ -12,10 +12,32 @@
 //    vigilancia periódica de cambios en las empresas del radar.
 //  - personalize(): adapta una plantilla a una empresa con hechos verificados.
 // Proveedor: OpenAI (Responses API con búsqueda web). Requiere OPENAI_API_KEY.
-// Modelo configurable con ARGOS_OPENAI_MODEL.
+// Modelo: ARGOS_OPENAI_MODEL si está definido; si no, el «mini» más reciente
+// que la cuenta tenga disponible y sin fecha de retirada (OpenAI retira
+// modelos con frecuencia y un nombre fijo acaba fallando).
 
 const PROVIDER = 'openai';
-const MODEL = process.env.ARGOS_OPENAI_MODEL || 'gpt-5-mini';
+const FIXED_MODEL = (process.env.ARGOS_OPENAI_MODEL || '').trim();
+const FALLBACK_MODEL = 'gpt-5.4-mini';
+let MODEL = FIXED_MODEL || 'automático (mini más reciente)';
+let modelPromise;
+const versionOf = id => { const m = /^gpt-(\d+)(?:\.(\d+))?-mini$/.exec(id); return m ? [+m[1], +(m[2] || 0)] : null; };
+const cmpVer = (x, y) => (x[0] - y[0]) || (x[1] - y[1]);
+function pickModel(models) {
+  const ok = models.filter(m => versionOf(m.id) && !m.shutdown_date).sort((a, b) => cmpVer(versionOf(b.id), versionOf(a.id)));
+  return ok.length ? ok[0].id : FALLBACK_MODEL;
+}
+async function model() {
+  if (FIXED_MODEL) return FIXED_MODEL;
+  if (!modelPromise) modelPromise = (async () => {
+    try {
+      const all = [];
+      for await (const m of getClient().models.list()) all.push(m);
+      return pickModel(all);
+    } catch (e) { console.error('[argos] models.list', e.message); return FALLBACK_MODEL; }
+  })().then(id => { MODEL = id; return id; });
+  return modelPromise;
+}
 const SERVICE_IDS = ['diagnostico', 'sucesion', 'modelo_ia', 'procesos', 'ma', 'micro_pe'];
 
 function configured() { return !!process.env.OPENAI_API_KEY; }
@@ -29,7 +51,7 @@ function getClient() {
 // Investigación con búsqueda web. Devuelve texto final + URLs consultadas.
 async function runWebResearch(system, prompt, { searches = 8, fetches = 6, effort = 'medium' } = {}) {
   const res = await getClient().responses.create({
-    model: MODEL,
+    model: await model(),
     instructions: system,
     input: prompt,
     tools: [{ type: 'web_search', search_context_size: 'medium', user_location: { type: 'approximate', country: 'ES', timezone: 'Europe/Madrid' } }],
@@ -55,7 +77,7 @@ async function runWebResearch(system, prompt, { searches = 8, fetches = 6, effor
 async function structure(schema, instructions, notes, system) {
   const content = notes == null ? instructions : instructions + '\n\n<notas>\n' + notes + '\n</notas>';
   const res = await getClient().responses.create({
-    model: MODEL,
+    model: await model(),
     ...(system ? { instructions: system } : {}),
     input: content,
     reasoning: { effort: 'low' },
@@ -276,4 +298,4 @@ async function personalize({ template, company, contact, sender, service }) {
   return structure(MESSAGE_SCHEMA, `Plantilla (asunto y cuerpo, ya con variables sustituidas):\nASUNTO: ${template.asunto || ''}\n\n${template.cuerpo}\n\nHechos disponibles (JSON):\n${facts}\n\nRemitente: ${sender || ''}\n\nPersonaliza la plantilla con los hechos.`, null, 'Redactas mensajes comerciales B2B en español de España para DBCG. Tono: directo, respetuoso, de tú a tú con un empresario; trato de usted. Breve (máx. 150 palabras de cuerpo). Usa sólo los hechos proporcionados; no inventes datos, clientes ni cifras. Mantén la estructura y la intención de la plantilla y conserva literalmente la firma y la línea de baja.');
 }
 
-module.exports = { PROVIDER, configured, research, harvest, verify, monitor, personalize, MODEL };
+module.exports = { PROVIDER, configured, research, harvest, verify, monitor, personalize, pickModel, get MODEL() { return MODEL; } };
