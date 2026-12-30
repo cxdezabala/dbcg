@@ -24,7 +24,7 @@ test('clasificación de candidatas con los criterios vigentes', () => {
   assert.equal(SRC.classify({ ventas: 12e6, empleados: null, fundacion: 1990 }, cfg, 2026).estado, 'incompleta');
   assert.equal(SRC.classify({ ventas: 25e6, empleados: null, fundacion: 1990 }, cfg, 2026).estado, 'fuera', 'un criterio fuera basta');
   assert.equal(SRC.classify({ ventas: 12e6, empleados: 30, fundacion: 2010 }, cfg, 2026).estado, 'fuera');
-  const r = SRC.classify({ ventas: 7.5e6, empleados: 12, fundacion: 2006 }, cfg, 2026);
+  const r = SRC.classify({ ventas: 7.5e6, empleados: 20, fundacion: 2006 }, cfg, 2026);
   assert.deepEqual(r.criterios, { ventas: 'fuera', empleados: 'ok', antiguedad: 'ok' }, '7,5 M€ exactos no supera el mínimo; 20 años sí');
 });
 

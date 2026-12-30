@@ -15,6 +15,7 @@
 <script src="argos/scoring.js"></script>
 <script src="argos/catalog.js"></script>
 <script src="argos/sources.js"></script>
+<script src="argos/xlsx.js"></script>
 <style>
 /* Argos · identidad DBCG (Archivo, neutros cálidos, rojo como único acento). */
 :root{
@@ -327,51 +328,7 @@ async function api(path, body) {
 
 const cnaeToSector = code => C.sectorOfCnae(code);
 
-// ---------- CSV ----------
-function parseCSV(text) {
-  const first = text.split(/\r?\n/)[0] || '';
-  const sep = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : (first.includes('\t') ? '\t' : ',');
-  const rows = []; let row = [], cell = '', q = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
-    else if (ch === '"') q = true;
-    else if (ch === sep) { row.push(cell); cell = ''; }
-    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
-    else cell += ch;
-  }
-  if (cell || row.length) { row.push(cell); rows.push(row); }
-  return rows.filter(r => r.some(c => c.trim()));
-}
-const FIELD_ALIASES = {
-  name: ['nombre', 'razon social', 'empresa', 'name', 'denominacion', 'company'],
-  cif: ['cif', 'nif', 'codigo nif', 'tax id'],
-  provincia: ['provincia', 'province', 'prov'],
-  municipio: ['municipio', 'localidad', 'ciudad', 'poblacion', 'city'],
-  cnae: ['cnae', 'codigo cnae', 'cnae 2009', 'nace', 'actividad cnae'],
-  sector: ['sector'],
-  fundacion: ['fundacion', 'ano constitucion', 'año constitucion', 'fecha constitucion', 'constitucion', 'founded', 'fecha de constitucion'],
-  ventas: ['ventas', 'ingresos', 'ingresos de explotacion', 'importe neto cifra de negocios', 'cifra de negocios', 'facturacion', 'revenue', 'ventas ultimo ano'],
-  empleados: ['empleados', 'numero empleados', 'n empleados', 'plantilla', 'employees', 'trabajadores'],
-  web: ['web', 'sitio web', 'website', 'url', 'direccion web'],
-  telefono: ['telefono', 'tel', 'phone', 'numero de telefono'],
-  emailGenerico: ['email', 'correo', 'e-mail', 'mail'],
-  contacto: ['contacto', 'administrador', 'directivo', 'decisor'],
-  cargo: ['cargo', 'puesto'],
-  anioNombramiento: ['fecha nombramiento', 'fecha de nombramiento', 'ano nombramiento', 'nombramiento'],
-  edadPropietario: ['edad administrador', 'edad del administrador', 'edad propietario']
-};
-function guessMapping(headers) {
-  const m = {};
-  headers.forEach((h, i) => {
-    const n = norm(h).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
-    for (const [f, al] of Object.entries(FIELD_ALIASES)) {
-      if (m[f] != null) continue;
-      if (al.some(a => n === a || n.startsWith(a + ' ') || n.includes(a))) { m[f] = i; break; }
-    }
-  });
-  return m;
-}
+// ---------- Números ----------
 function parseNumber(s) {
   if (s == null) return null;
   let t = String(s).replace(/[€\s]/g, '');
@@ -419,6 +376,7 @@ function App() {
   const [geo, setGeo] = useState(null);
   const [engineData, setEngineData] = useState({ candidates: [], engine: null });
   const syncReady = useRef(false);
+  const synced = useRef(new Map());
 
   const notify = useCallback(m => { setToast(m); setTimeout(() => setToast(null), 3200); }, []);
   const update = useCallback(fn => setSt(s => { const n = typeof fn === 'function' ? fn(s) : { ...s, ...fn }; return n; }), []);
@@ -427,7 +385,7 @@ function App() {
   useEffect(() => { fetch("argos/data/provinces.json").then(r => r.json()).then(setGeo); }, []);
   // Universo oficial de empresas por provincia (INE, DIRCE). Ver argos/scripts/update-dirce.mjs.
   useEffect(() => { fetch("argos/data/dirce.json").then(r => r.json()).then(setDirce).catch(() => {}); }, []);
-  useEffect(() => { localStorage.setItem(LS_KEY, JSON.stringify(st)); }, [st]);
+  useEffect(() => { try { localStorage.setItem(LS_KEY, JSON.stringify(st)); } catch (e) { /* cuota del navegador: los datos siguen en el servidor */ } }, [st]);
 
   // Conexión con el servidor (opcional): sesión del asesor + datos en KV.
   const refreshServer = useCallback(async () => {
@@ -440,7 +398,7 @@ function App() {
           const n = { ...prev };
           if (d.companies && d.companies.length) {
             const byId = Object.fromEntries(prev.companies.map(c => [c.id, c]));
-            d.companies.forEach(c => { byId[c.id] = c; });
+            d.companies.forEach(c => { byId[c.id] = c; synced.current.set(c.id, JSON.stringify(c)); });
             n.companies = Object.values(byId);
           }
           if (d.settings) {
@@ -468,7 +426,15 @@ function App() {
     clearTimeout(pending.current);
     pending.current = setTimeout(() => {
       api('', { action: 'save-settings', settings: { config: st.config, templates: st.templates, channelTemplates: st.channelTemplates, sender: st.sender, motor: st.motor } }).catch(() => {});
-      api('', { action: 'save-companies', companies: st.companies }).catch(() => {});
+      // Sólo las empresas que han cambiado desde la última sincronización,
+      // en lotes (el servidor acepta hasta 500 por llamada).
+      const changed = st.companies.filter(c => synced.current.get(c.id) !== JSON.stringify(c));
+      (async () => {
+        for (let i = 0; i < changed.length; i += 200) {
+          const part = changed.slice(i, i + 200);
+          try { await api('', { action: 'save-companies', companies: part }); part.forEach(c => synced.current.set(c.id, JSON.stringify(c))); } catch { break; }
+        }
+      })();
       const ens = Object.values(st.enrollments);
       api('', { action: 'save-enrollments', enrollments: ens }).catch(() => {});
     }, 1500);
@@ -477,7 +443,7 @@ function App() {
   const provById = useMemo(() => geo ? Object.fromEntries(geo.provinces.map(p => [p.id, p])) : {}, [geo]);
   const provByName = useMemo(() => {
     const m = {}; if (geo) geo.provinces.forEach(p => { m[norm(p.name)] = p.id; });
-    Object.assign(m, { 'alicante': '03', 'alacant': '03', 'castellon': '12', 'castello': '12', 'valencia': '46', 'vizcaya': '48', 'bizkaia': '48', 'guipuzcoa': '20', 'gipuzkoa': '20', 'alava': '01', 'araba': '01', 'la coruna': '15', 'coruna': '15', 'a coruna': '15', 'baleares': '07', 'islas baleares': '07', 'illes balears': '07', 'gerona': '17', 'lerida': '25', 'orense': '32', 'tenerife': '38', 'santa cruz de tenerife': '38', 'las palmas': '35', 'palmas': '35', 'rioja': '26', 'la rioja': '26', 'asturias': '33', 'navarra': '31', 'murcia': '30', 'madrid': '28', 'cantabria': '39' });
+    Object.assign(m, { 'alicante': '03', 'alacant': '03', 'castellon': '12', 'castello': '12', 'valencia': '46', 'vizcaya': '48', 'bizkaia': '48', 'guipuzcoa': '20', 'gipuzkoa': '20', 'alava': '01', 'araba': '01', 'la coruna': '15', 'coruna': '15', 'a coruna': '15', 'baleares': '07', 'islas baleares': '07', 'illes balears': '07', 'gerona': '17', 'lerida': '25', 'orense': '32', 'tenerife': '38', 'santa cruz de tenerife': '38', 'las palmas': '35', 'palmas': '35', 'las palmas de gran canaria': '35', 'gran canaria': '35', 'rioja': '26', 'la rioja': '26', 'asturias': '33', 'navarra': '31', 'murcia': '30', 'madrid': '28', 'cantabria': '39' });
     return m;
   }, [geo]);
 
@@ -518,9 +484,48 @@ function App() {
   const setStage = useCallback((id, stage) => patchCompany(id, c => ({ pipeline: { ...(c.pipeline || {}), stage, updatedAt: new Date().toISOString() } })), [patchCompany]);
 
   const open = openId ? companies.find(c => c.id === openId) : null;
-  // Búsqueda de una zona: cosecha → verificación → decisores de las nuevas.
   const [job, setJob] = useState(null);
   const jobRef = useRef(false);
+  // Investigación automática de la base: mientras Argos está abierto, el
+  // servidor investiga una a una las empresas que cumplen (web, decisor,
+  // sucesión, cambios) hasta el tope diario. El cron diario hace lo mismo.
+  const [auto, setAuto] = useState({ running: false, hechas: 0, error: '', actual: '' });
+  const autoRef = useRef(false);
+  const dueResearch = useMemo(() => SRC.dueForResearch(st.companies, S, st.config, st.motor), [st.companies, st.config, st.motor]);
+  const quotaUsed = engineData.engine && engineData.engine.investigacion && engineData.engine.investigacion.fecha === new Date().toISOString().slice(0, 10) ? engineData.engine.investigacion.n : 0;
+  const quotaLeft = Math.max(0, (Number(st.motor.maxInvestigarDia) || 0) - quotaUsed);
+  const canAuto = !!(server.authed && server.connectors && server.connectors.anthropic && server.connectors.kv && st.motor.investigarBase);
+  useEffect(() => {
+    if (!canAuto || autoRef.current || auto.error || !dueResearch.length || !quotaLeft || (job && !job.done)) return;
+    const t = setTimeout(async () => {
+      if (autoRef.current) return;
+      autoRef.current = true;
+      setAuto(a => ({ ...a, running: true, actual: dueResearch[0].name }));
+      try {
+        const r = await api('', { action: 'engine-step' });
+        if (r.error) setAuto(a => ({ ...a, running: false, error: r.error }));
+        else setAuto(a => ({ ...a, running: false, hechas: a.hechas + (r.investigadas || 0), actual: '' }));
+        await refreshServer();
+      } catch (e) { setAuto(a => ({ ...a, running: false, error: e.message })); }
+      autoRef.current = false;
+    }, 4000);
+    return () => clearTimeout(t);
+  }, [canAuto, dueResearch.length, quotaLeft, auto.error, auto.hechas, job]);
+  // Investigar ya las siguientes empresas de una zona (sin esperar al turno).
+  const investigateZone = async (provinciaId, sectorId) => {
+    if (jobRef.current) return;
+    jobRef.current = true;
+    const zona = (provinciaId ? provById[provinciaId].name : 'España') + ' · ' + (sectorId ? SECTOR[sectorId].label : 'todos los sectores');
+    setJob({ zona, fase: 1, msg: 'Investigando web, decisor, sucesión y cambios de las 3 mejores empresas de la zona…' });
+    try {
+      await api('', { action: 'save-companies', companies: st.companies.filter(c => synced.current.get(c.id) !== JSON.stringify(c)).slice(0, 500) });
+      const r = await api('', { action: 'engine-enrich', provinciaId, sectorId, limit: 3 });
+      await refreshServer();
+      setJob({ zona, done: true, investigadas: r.investigadas, pendientes: r.pendientes, error: r.errores && r.errores.length && !r.investigadas ? r.errores[0].error : '' });
+    } catch (e) { setJob({ zona, done: true, error: e.message }); }
+    jobRef.current = false;
+  };
+  // Búsqueda de una zona en la web: cosecha → verificación → decisores de las nuevas.
   const runSearch = async (provinciaId, sectorId) => {
     if (jobRef.current) return;
     jobRef.current = true;
@@ -556,7 +561,7 @@ function App() {
     jobRef.current = false;
   };
   const plan = useMemo(() => geo && dirce ? SRC.autoPlan(dirce, geo.provinces, C.SECTORS, st.motor) : [], [geo, dirce, st.motor]);
-  const ctx = { st, update, dirce, plan, sub, job, setJob, runSearch, engineData, setEngineData, companies, filtered, filters, setFilters, geo, provById, provByName, server, refreshServer, notify, setOpenId, patchCompany, setStage, setView };
+  const ctx = { st, update, dirce, plan, sub, job, setJob, runSearch, investigateZone, auto, setAuto, dueResearch, quotaLeft, quotaUsed, canAuto, engineData, setEngineData, companies, filtered, filters, setFilters, geo, provById, provByName, server, refreshServer, notify, setOpenId, patchCompany, setStage, setView };
 
   const dueCount = Object.values(st.enrollments).reduce((n, e) => n + (e.paused || e.replied ? 0 : (e.steps || []).filter(s => (s.status === 'pendiente' || s.status === 'aprobado') && new Date(s.due) <= new Date()).length), 0);
   const porRevisar = engineData.candidates.filter(k => k.estado === 'apta' || k.estado === 'incompleta').length;
@@ -568,7 +573,7 @@ function App() {
   const navBtn = ([id, label, cnt, hot]) => <button key={id} data-view={id} className={'nav' + (view === id ? ' on' : '')} aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>{label}{cnt ? <span className={'cnt' + (hot ? ' hot' : '')}>{fmtN(cnt)}</span> : null}</button>;
   const searchViews = ['explorar'];
   const TITLES = {
-    explorar: ['Explorar', 'Elige provincia y sector: el motor busca ahí empresas reales y las ordena con tus criterios'],
+    explorar: ['Explorar', 'Elige provincia y sector: ves dónde hay mercado y qué empresas de tu base cumplen tus criterios'],
     pipeline: ['Pipeline', 'Las empresas que cumplen entran solas; aquí avanzan hasta la reunión'],
     ajustes: ['Ajustes', 'Criterios, motor, fuentes, mensajes y conexión']
   };
@@ -693,7 +698,7 @@ function Onboarding({ ctx }) {
     </div>
     <ol>
       <li><i>1</i><div><b>Busca</b><br /><span>Provincia a provincia, de mayor a menor mercado; luego sector a sector</span></div></li>
-      <li><i>2</i><div><b>Verifica</b><br /><span>Ventas 7,5-20 M€, 12-50 empleados, más de 20 años, con URL</span></div></li>
+      <li><i>2</i><div><b>Verifica</b><br /><span>Ventas 7,5-20 M€, 20-49 empleados, más de 20 años, con URL</span></div></li>
       <li><i>3</i><div><b>Prioriza</b><br /><span>Scoring: ventas 35 %, trayectoria 20 %, empleados 45 %</span></div><a href="#" onClick={e => { e.preventDefault(); ctx.setView('ajustes:criterios'); }}>Ajustar</a></li>
       <li><i>4</i><div><b>¿Ya tienes un listado?</b><br /><span>Importa un CSV de SABI, eInforma o propio</span></div><a href="#" onClick={e => { e.preventDefault(); ctx.setView('ajustes:datos'); }}>Importar</a></li>
     </ol>
@@ -702,58 +707,63 @@ function Onboarding({ ctx }) {
 
 // Franja de estado del motor, encima del mapa.
 function MotorStrip({ ctx }) {
-  const { plan, engineData, st, setView, job } = ctx;
-  if (!plan.length) return null;
-  const pr = SRC.planProgress(plan, engineData.engine);
-  const recorridas = plan.filter(u => u.fase === 1 && engineData.engine?.segmentos?.[u.id]?.ultima).length;
-  const cands = engineData.candidates || [];
+  const { st, setView, auto, dueResearch, quotaLeft, quotaUsed, canAuto, companies } = ctx;
+  const elig = companies.filter(c => c.sc.eligible);
+  const inv = elig.filter(c => c.research).length;
+  const on = canAuto && st.motor.investigarBase;
   return <div className="mstrip">
-    <span className={'dot' + (st.motor.activo ? ' on' : '')} />
-    <b>{st.motor.activo ? 'Búsqueda automática activa' : 'Búsqueda automática en pausa'}</b>
-    <span>{fmtN(recorridas)} de 52 provincias recorridas</span>
-    <span>{fmtN(cands.length)} empresas encontradas</span>
-    <span>{fmtN(st.companies.length)} cumplen tus criterios</span>
-    {job && !job.done && <span className="acc"><span className="spin" /> {job.zona}</span>}
+    <span className={'dot' + (on ? ' on' : '')} />
+    <b>{on ? 'Investigación automática activa' : st.motor.investigarBase ? 'Investigación automática: falta conexión' : 'Investigación automática en pausa'}</b>
+    <span>{fmtN(elig.length)} empresas cumplen tus criterios</span>
+    <span>{fmtN(inv)} investigadas</span>
+    <span>{fmtN(dueResearch.length)} en cola</span>
+    <span>hoy {fmtN(quotaUsed)} de {fmtN(st.motor.maxInvestigarDia)}</span>
+    {auto.running && <span className="acc"><span className="spin" /> {auto.actual}</span>}
+    {auto.error && <span style={{ color: 'var(--accent-ink)' }}>Detenida: {auto.error.slice(0, 120)}</span>}
     <div style={{ flex: 1 }} />
     <a href="#" onClick={e => { e.preventDefault(); setView('ajustes:motor'); }}>Detalle del motor</a>
   </div>;
 }
 
-// Buscar empresas en la zona seleccionada (provincia y sector del filtro).
+// Estado de la zona seleccionada (provincia y sector del filtro): empresas de
+// la base que cumplen, cuántas están investigadas y cuántas esperan turno.
 function SearchBox({ ctx }) {
-  const { filters, provById, server, job, runSearch, engineData, companies, provByName, setView } = ctx;
+  const { filters, provById, server, job, investigateZone, runSearch, companies, setView, st, auto, setAuto, quotaLeft } = ctx;
   const cx = server.connectors || {};
   const prov = filters.provincia, secs = filters.sectores;
   const sector = secs.length === 1 ? secs[0] : '';
-  const zona = (prov ? provById[prov].name : 'España') + ' · ' + (sector ? SECTOR[sector].label : 'todos los sectores');
-  const unitId = 'auto-' + (prov || 'es') + '-' + (sector || 'todos');
-  const est = engineData.engine?.segmentos?.[unitId];
-  const inZone = (pid, sid) => (!prov || pid === prov) && (!secs.length || secs.includes(sid));
-  const nCompanies = companies.filter(c => inZone(c.provincia, c.sector) && c.sc.eligible).length;
-  const nCands = (engineData.candidates || []).filter(k => k.estado !== 'aceptada' && k.estado !== 'descartada' && inZone(k.provinciaId || provByName[norm(k.provincia || '')], k.sectorId)).length;
+  const zona = (prov ? provById[prov].name : 'España') + ' · ' + (secs.length ? secs.map(id => SECTOR[id].label).join(', ') : 'todos los sectores');
+  const inZone = c => (!prov || c.provincia === prov) && (!secs.length || secs.includes(c.sector));
+  const zone = companies.filter(c => inZone(c) && c.sc.eligible);
+  const inv = zone.filter(c => c.research).length;
+  const due = SRC.dueForResearch(zone, S, st.config, st.motor).length;
+  const total = companies.length;
   const mine = job && job.zona === zona;
   const busy = job && !job.done;
-  const blocked = !server.authed ? 'Inicia sesión para buscar.' : !cx.anthropic ? 'Falta configurar OPENAI_API_KEY en Vercel (Settings › Environment Variables › Production) y volver a desplegar.' : !cx.kv ? 'Falta conectar Vercel KV al proyecto.' : '';
+  const blocked = !server.authed ? 'Inicia sesión para investigar.' : !cx.anthropic ? 'Falta configurar OPENAI_API_KEY en Vercel (Settings › Environment Variables › Production) y volver a desplegar.' : !cx.kv ? 'Falta conectar Vercel KV al proyecto.' : '';
   const errText = e => /OPENAI|503/.test(e) ? 'Falta configurar OPENAI_API_KEY en Vercel.' : /KV/.test(e) ? 'Falta conectar Vercel KV.' : /401|sesión/i.test(e) ? 'La sesión ha caducado: vuelve a entrar.' : e;
   return <div className="card search-box"><div className="card-b">
     <div className="xs muted" style={{ textTransform: 'uppercase', letterSpacing: '.06em', fontWeight: 600 }}>Zona seleccionada</div>
     <h3 style={{ margin: '4px 0 10px', fontSize: 19 }}>{zona}</h3>
-    {secs.length > 1 && <div className="xs muted" style={{ marginBottom: 8 }}>Para buscar, deja un solo sector en el filtro.</div>}
-    <div className="row small" style={{ gap: 18, marginBottom: 12 }}>
-      <span><b>{fmtN(nCompanies)}</b> cumplen criterios</span>
-      <span><b>{fmtN(nCands)}</b> por confirmar</span>
-      <span className="muted">{est?.ultima ? 'Última búsqueda: ' + fmtDate(est.ultima) : 'Aún sin buscar aquí'}</span>
-    </div>
-    {mine && <div className={'job' + (job.error ? ' err' : job.done ? ' ok' : '')}>
-      {job.error ? <><b>No se pudo completar la búsqueda.</b><div>{errText(job.error)}</div></>
-        : job.done ? <><b>Búsqueda terminada.</b><div>{fmtN(job.encontradas || 0)} empresas encontradas · {fmtN(job.verif || 0)} verificadas · <b>{fmtN(job.altas || 0)} cumplen y ya están en el pipeline</b>{job.decisores ? ' · decisor buscado en ' + job.decisores : ''}.</div>{(job.encontradas || 0) === 0 && <div className="xs" style={{ marginTop: 4 }}>El motor no encontró empresas nuevas en fuentes públicas para esta zona. Prueba con la provincia sin sector, o con otro sector.</div>}</>
-        : <><div className="row" style={{ gap: 8 }}><span className="spin" /><b>Paso {job.fase} de 3</b></div><div>{job.msg}</div><div className="xs muted" style={{ marginTop: 4 }}>Puedes seguir navegando; los resultados aparecerán solos.</div></>}
-    </div>}
-    <button className="btn btn-p" style={{ width: '100%', marginTop: 12 }} disabled={!!busy || !!blocked || secs.length > 1} onClick={() => runSearch(prov, sector)}>
-      {busy ? <><span className="spin" /> Buscando{mine ? '' : ' en ' + job.zona}…</> : (est?.ultima ? 'Buscar más empresas aquí' : 'Buscar empresas aquí')}
-    </button>
-    {blocked ? <div className="xs" style={{ marginTop: 8, color: 'var(--accent-ink)' }}>{blocked}</div>
-      : <div className="xs muted" style={{ marginTop: 8 }}>Busca en asociaciones, cámaras, premios, rankings, BORME y prensa; verifica ventas, plantilla y antigüedad con su fuente, y lo que cumple entra en el <a href="#" onClick={e => { e.preventDefault(); setView('pipeline'); }}>pipeline</a> con el decisor.</div>}
+    {total === 0 ? <div className="banner info"><div>Aún no hay empresas en Argos. <a href="#" onClick={e => { e.preventDefault(); setView('ajustes:datos'); }}>Importa tu base (Excel o CSV)</a>: las que cumplan tus criterios entran solas en el pipeline y se investigan automáticamente.</div></div> : <>
+      <div className="row small" style={{ gap: 18, marginBottom: 12 }}>
+        <span><b>{fmtN(zone.length)}</b> cumplen criterios</span>
+        <span><b>{fmtN(inv)}</b> investigadas</span>
+        <span><b>{fmtN(due)}</b> en cola</span>
+      </div>
+      {mine && <div className={'job' + (job.error ? ' err' : job.done ? ' ok' : '')}>
+        {job.error ? <><b>No se pudo completar.</b><div>{errText(job.error)}</div></>
+          : job.done ? <><b>Hecho.</b><div>{job.investigadas != null ? <>{fmtN(job.investigadas)} empresas investigadas; ya están en el <a href="#" onClick={e => { e.preventDefault(); setView('pipeline'); }}>pipeline</a> como «Investigada». Quedan {fmtN(job.pendientes || 0)} en cola.</> : <>{fmtN(job.altas || 0)} empresas nuevas en el pipeline.</>}</div></>
+          : <><div className="row" style={{ gap: 8 }}><span className="spin" /><b>Investigando</b></div><div>{job.msg}</div><div className="xs muted" style={{ marginTop: 4 }}>Tarda 1-3 minutos. Puedes seguir navegando.</div></>}
+      </div>}
+      {auto.error && <div className="job err"><b>Investigación automática detenida.</b><div>{errText(auto.error)}</div><a href="#" onClick={e => { e.preventDefault(); setAuto(a => ({ ...a, error: '' })); }}>Reintentar</a></div>}
+      <button className="btn btn-p" style={{ width: '100%', marginTop: 12 }} disabled={!!busy || !!blocked || !due} onClick={() => investigateZone(prov, sector)}>
+        {busy ? <><span className="spin" /> Investigando{mine ? '' : ' en ' + job.zona}…</> : due ? 'Investigar ya las 3 siguientes' : 'Zona al día'}
+      </button>
+      {blocked ? <div className="xs" style={{ marginTop: 8, color: 'var(--accent-ink)' }}>{blocked}</div>
+        : <div className="xs muted" style={{ marginTop: 8 }}>No hace falta pulsar: Argos investiga solo las empresas en cola (hasta {fmtN(st.motor.maxInvestigarDia)} al día, quedan {fmtN(quotaLeft)} hoy) y las pasa al <a href="#" onClick={e => { e.preventDefault(); setView('pipeline'); }}>pipeline</a> con web, decisor y señales de sucesión.</div>}
+      {st.motor.cosechaWeb && !blocked && <button className="btn btn-g btn-sm" style={{ width: '100%', marginTop: 8 }} disabled={!!busy || secs.length > 1} onClick={() => runSearch(prov, sector)}>Buscar empresas nuevas en la web (más lento y caro)</button>}
+    </>}
   </div></div>;
 }
 
@@ -798,13 +808,13 @@ function SpainMap({ geo, values, metric, selected, onSelect, fmt, tip }) {
 }
 
 // Dos capas sobre el mismo mapa:
-//  · Mercado (INE): universo oficial de empresas de 10 a 49 asalariados por
+//  · Mercado (INE): universo oficial de empresas de 20 a 49 asalariados por
 //    provincia (DIRCE). Existe aunque el radar esté vacío y sirve para decidir
 //    dónde buscar.
 //  · Mi radar: las empresas reales que Argos ya tiene, con su scoring.
 // Desde una provincia se crea un segmento del motor de búsqueda.
 function AtlasView({ ctx }) {
-  const { filtered, filters, setFilters, geo, setOpenId, dirce, provById, st, setView, plan, engineData } = ctx;
+  const { filtered, filters, setFilters, geo, setOpenId, dirce, provById, st, setView, plan, engineData, companies } = ctx;
   const prog = SRC.planProgress(plan, engineData.engine);
   const queue = SRC.dueSegments(plan, engineData.engine);
   const qPos = id => { const i = queue.findIndex(u => u.provinciaId === id && u.fase === 1); return i < 0 ? null : i + 1; };
@@ -845,9 +855,9 @@ function AtlasView({ ctx }) {
         const ps = dirce.sectores.provincias[p.id] || {};
         e10 = secs.reduce((n, id) => n + ((ps[id] || {}).e10_19 || 0), 0);
         e20 = secs.reduce((n, id) => n + ((ps[id] || {}).e20_49 || 0), 0);
-        base = Object.values(ps).reduce((n, o) => n + o.e10_19 + o.e20_49, 0);
+        base = Object.values(ps).reduce((n, o) => n + o.e20_49, 0);
       }
-      const u = e10 + e20, r = (agg[p.id] || {}).count || 0;
+      const u = e20, r = (agg[p.id] || {}).count || 0;
       const o = { u, e10, e20, e50: d.e50_99, total: d.total, peso: base ? u / base * 100 : 0, radar: r, cob: u ? r / u * 100 : 0 };
       o.value = o[mMetric];
       m[p.id] = o;
@@ -857,7 +867,7 @@ function AtlasView({ ctx }) {
 
   const R_METRICS = { count: ['Empresas en el radar', fmtN], a: ['Empresas Tier A', fmtN], avg: ['Score medio', v => v.toFixed(0)], ventas: ['Ventas agregadas', fmtM], sinSuc: ['Sin sucesión identificada', fmtN] };
   const Unit = bySec ? 'Locales' : 'Empresas';
-  const M_METRICS = { u: [Unit + ' de 10 a 49 asalariados', fmtN], e10: ['De 10 a 19 asalariados', fmtN], e20: ['De 20 a 49 asalariados', fmtN], peso: [bySec ? 'Peso del sector en la provincia' : 'Peso en el tejido empresarial', v => fmtP(v)], ...(hasRadar ? { cob: ['Cobertura del radar', v => fmtP(v, 2)] } : {}) };
+  const M_METRICS = { u: [Unit + ' de 20 a 49 asalariados', fmtN], peso: [bySec ? 'Peso del sector en la provincia' : 'Peso en el tejido empresarial', v => fmtP(v)], ...(hasRadar ? { cob: ['Cobertura del radar', v => fmtP(v, 2)] } : {}) };
   const isM = layer === 'mercado';
   const values = isM ? mkt : agg;
   const [mLabel, mFmt] = isM ? (M_METRICS[mMetric] || M_METRICS.u) : R_METRICS[metric];
@@ -869,7 +879,7 @@ function AtlasView({ ctx }) {
   const uScope = sumM('u');
   const inSel = filtered.filter(c => scopeIds.includes(c.provincia));
   const edad = dirce && dirce.edadNacional;
-  const pct20 = edad ? (edad.e10_19.mas20 + edad.e20mas.mas20) / (edad.e10_19.total + edad.e20mas.total) * 100 : null;
+  const pct20 = edad ? edad.e20mas.mas20 / edad.e20mas.total * 100 : null;
 
   const total = inSel.length;
   const tierA = inSel.filter(c => c.sc.tier === 'A').length;
@@ -885,8 +895,7 @@ function AtlasView({ ctx }) {
   const pick = id => setFilters({ ...filters, provincia: id });
 
   const tip = (id, v) => isM ? <>
-    <div>{Unit} de 10 a 49 asalariados: <b style={{ display: 'inline' }}>{fmtN(v.u || 0)}</b></div>
-    <div>10-19: {fmtN(v.e10 || 0)} · 20-49: {fmtN(v.e20 || 0)}</div>
+    <div>{Unit} de 20 a 49 asalariados: <b style={{ display: 'inline' }}>{fmtN(v.u || 0)}</b></div>
     <div>{bySec ? 'Peso del sector' : 'Peso en el tejido'}: {fmtP(v.peso || 0)}</div>
     {prog.porProvincia[id] && <div style={{ opacity: .75 }}>Motor: {prog.porProvincia[id].hechas} de {prog.porProvincia[id].total} búsquedas</div>}
     {hasRadar && <div>En tu radar: {fmtN(v.radar || 0)} ({fmtP(v.cob || 0, 2)})</div>}
@@ -895,7 +904,7 @@ function AtlasView({ ctx }) {
     <div>Tier A: {fmtN(v.a || 0)} · Score medio: {v.avg ? v.avg.toFixed(1) : '—'}</div>
     <div>Ventas agregadas: {fmtM(v.ventas || 0)}</div>
     <div>Sin sucesión identificada: {fmtN(v.sinSuc || 0)}</div>
-    {mkt[id] && <div style={{ opacity: .75 }}>Universo INE 10-49: {fmtN(mkt[id].u)}</div>}
+    {mkt[id] && <div style={{ opacity: .75 }}>Universo INE 20-49: {fmtN(mkt[id].u)}</div>}
   </>;
 
   return (
@@ -903,10 +912,8 @@ function AtlasView({ ctx }) {
 
       <div className="kpis">
         {isM ? <>
-          <div><div className="v">{fmtN(uScope)}</div><div className="l">{Unit} de 10 a 49 asalariados · {scopeName}{bySec ? ' · ' + secName : ''}</div></div>
-          <div><div className="v">{fmtN(sumM('e10'))}</div><div className="l">De 10 a 19 asalariados</div></div>
-          <div><div className="v">{fmtN(sumM('e20'))}</div><div className="l">De 20 a 49 asalariados</div></div>
-          {pct20 != null && <div><div className="v">{fmtP(pct20, 0)}</div><div className="l">Con 20 años o más (dato nacional, 10+ asalariados)</div></div>}
+          <div><div className="v">{fmtN(uScope)}</div><div className="l">{Unit} de 20 a 49 asalariados en el INE · {scopeName}{bySec ? ' · ' + secName : ''}</div></div>
+          {pct20 != null && <div><div className="v">{fmtP(pct20, 0)}</div><div className="l">Con 20 años o más (dato nacional, 20+ asalariados)</div></div>}
           <div><div className="v acc">{fmtN(total)}</div><div className="l">En tu radar{uScope ? ' · ' + fmtP(total / uScope * 100, 2) + ' del universo' : ''}</div></div>
         </> : <>
           <div><div className="v">{fmtN(total)}</div><div className="l">Empresas objetivo · {scopeName}</div></div>
@@ -929,8 +936,8 @@ function AtlasView({ ctx }) {
           <div className="card-b">
             {isM && !dirce ? <div className="empty"><span className="spin" /> Cargando datos del INE…</div> :
               <SpainMap geo={geo} values={values} metric={mLabel} fmt={mFmt} selected={sel} onSelect={pick} tip={tip} />}
-            {isM && dirce && bySec && <div className="banner info" style={{ marginTop: 10 }}><div><b>{secName}:</b> el INE no publica empresas por provincia y sector, así que con un sector filtrado el mapa cuenta <b>locales</b> (establecimientos) con 10 a 49 asalariados: una empresa con varias sedes cuenta una vez por sede. {dirce.sectores.nota.split('. ').slice(1).join('. ')}</div></div>}
-            {isM && dirce && <div className="xs muted" style={{ marginTop: 8 }}>Fuente: <a href={dirce.url} target="_blank" rel="noopener">{bySec ? dirce.sectores.fuente : dirce.fuente}</a>, datos a {dirce.fecha}. El INE publica tramos de 10 a 19 y de 20 a 49 asalariados; no publica el corte exacto de 12 a 50 ni las ventas, que se verifican empresa a empresa.</div>}
+            {isM && dirce && bySec && <div className="banner info" style={{ marginTop: 10 }}><div><b>{secName}:</b> el INE no publica empresas por provincia y sector, así que con un sector filtrado el mapa cuenta <b>locales</b> (establecimientos) con 20 a 49 asalariados: una empresa con varias sedes cuenta una vez por sede. {dirce.sectores.nota.split('. ').slice(1).join('. ')}</div></div>}
+            {isM && dirce && <div className="xs muted" style={{ marginTop: 8 }}>Fuente: <a href={dirce.url} target="_blank" rel="noopener">{bySec ? dirce.sectores.fuente : dirce.fuente}</a>, datos a {dirce.fecha}. Son recuentos estadísticos: el INE no publica nombres de empresas ni ventas. Las empresas con nombre vienen de tu base importada (Ajustes › Datos).</div>}
           </div>
         </div>
         <div className="col-r grid" style={{ alignContent: 'start' }}>
@@ -939,9 +946,8 @@ function AtlasView({ ctx }) {
             <div className="card-h"><h3>{provById[sel].name}</h3><span className="hint">{provById[sel].ccaa}</span></div>
             <div className="card-b">
               {mkt[sel] && <div className="pfacts">
-                <div><b>{fmtN(mkt[sel].u)}</b><span>{unit} de 10 a 49 asalariados{bySec ? ' · ' + secName : ''}</span></div>
-                <div><b>{fmtN(mkt[sel].e10)}</b><span>de 10 a 19</span></div>
-                <div><b>{fmtN(mkt[sel].e20)}</b><span>de 20 a 49</span></div>
+                <div><b>{fmtN(mkt[sel].u)}</b><span>{unit} de 20 a 49 asalariados{bySec ? ' · ' + secName : ''}</span></div>
+                <div><b>{fmtN(companies.filter(c => c.provincia === sel && c.sc.eligible).length)}</b><span>de tu base cumplen criterios</span></div>
                 <div><b>{fmtN((agg[sel] || {}).count || 0)}</b><span>en tu radar ({fmtP(mkt[sel].cob || 0, 2)})</span></div>
               </div>}
             </div>
@@ -960,7 +966,7 @@ function AtlasView({ ctx }) {
                 ))}
               </div>
             </> : <>
-              <div className="card-h"><h3>Dónde hay más mercado</h3><span className="hint">{Unit} de 10 a 49 asalariados{bySec ? ' · ' + secName : ''}</span></div>
+              <div className="card-h"><h3>Dónde hay más mercado</h3><span className="hint">{Unit} de 20 a 49 asalariados{bySec ? ' · ' + secName : ''}</span></div>
               <div className="card-b" style={{ paddingTop: 8 }}>
                 {rows.filter(r => r.m.u).slice(0, sel ? 6 : 10).map(r => {
                   const mx = (rows[0] && rows[0].m.u) || 1;
@@ -1007,7 +1013,7 @@ function RankingView({ ctx, title, empty }) {
   return (
     <div>
       <div className="card">
-        <div className="card-h"><h3>{title ? title(rows.length) : fmtN(rows.length) + ' empresas'}</h3><span className="hint">Orden por score · pesos: ventas {st.config.criteria.ventas.peso} · trayectoria {st.config.criteria.antiguedad.peso} · empleados {st.config.criteria.empleados.peso}{st.config.signals.peso ? ' · señales ' + st.config.signals.peso : ''}</span>
+        <div className="card-h"><h3>{title ? title(rows.length) : fmtN(rows.length) + ' empresas'}</h3><span className="hint">Orden por score · pesos: empleados {st.config.criteria.empleados.peso} · ventas {st.config.criteria.ventas.peso}{st.config.signals.peso ? ' · información pública ' + st.config.signals.peso : ''}{st.config.criteria.antiguedad.peso ? ' · antigüedad ' + st.config.criteria.antiguedad.peso : ''}</span>
           <div style={{ flex: 1 }} />
           {selIds.length > 0 && <button className="btn btn-p btn-sm" onClick={enrollSel}>Iniciar secuencia ({selIds.length})</button>}
           <button className="btn btn-s btn-sm" onClick={() => exportCSV(rows)}>Exportar CSV</button></div>
@@ -1336,49 +1342,9 @@ function DrawerContacts({ ctx, c }) {
 // Traduce los hechos de sucesión que devuelve la investigación IA a los campos
 // que evalúa ArgosScoring.assessSuccession. "no_verificado" queda en null: un
 // hecho no encontrado nunca cuenta como riesgo.
-function successionFacts(h, prev) {
-  if (!h) return {};
-  const tri = v => v === 'si' ? true : v === 'no' ? false : null;
-  return {
-    administradorPrincipal: h.administradorPrincipal || prev.administradorPrincipal || '',
-    organo: h.organo && h.organo !== 'no_verificado' ? h.organo : (prev.organo || null),
-    anioNombramiento: h.anioNombramiento ?? prev.anioNombramiento ?? null,
-    edadPropietario: h.edadPropietario ?? prev.edadPropietario ?? null,
-    edadFuente: h.edadPropietario != null ? h.edadFuente : (prev.edadFuente || null),
-    segundaGeneracion: tri(h.segundaGeneracion) ?? prev.segundaGeneracion ?? null,
-    directivoExterno: tri(h.directivoExterno) ?? prev.directivoExterno ?? null,
-    nombramientosUltimos5: h.nombramientosUltimos5 ?? prev.nombramientosUltimos5 ?? null,
-    senalVenta: !!h.senalVenta, protocoloFamiliar: !!h.protocoloFamiliar, operacionCapital: !!h.operacionCapital,
-    sucesionEvidencias: h.evidencias || []
-  };
-}
-
-function applyResearch(c, r) {
-  const d = r.datos || {};
-  const patch = { research: r, verificar: false };
-  const setIf = (k, v) => { if (v != null && v !== '' && !(typeof v === 'number' && isNaN(v))) patch[k] = v; };
-  setIf('cif', d.cif); setIf('web', d.web); setIf('telefono', d.telefono); setIf('emailGenerico', d.emailGenerico);
-  setIf('municipio', d.municipio); setIf('fundacion', d.fundacion); setIf('ventas', d.ventas); setIf('ventasAnio', d.ventasAnio); setIf('empleados', d.empleados);
-  if (d.cnae && cnaeToSector(d.cnae)) patch.sector = cnaeToSector(d.cnae);
-  const owner = (r.propietarios || [])[0];
-  patch.signals = {
-    ...(c.signals || {}),
-    ...successionFacts(r.sucesion, c.signals || {}),
-    familiar: r.familiar,
-    propietario: owner ? owner.nombre : (c.signals || {}).propietario,
-    debilidades: r.debilidades || [],
-    oportunidades: r.oportunidades || [],
-    noticias: (r.noticias || []).map(n => ({ titulo: n.titulo, fecha: n.fecha, url: n.url }))
-  };
-  const existing = c.decisionMakers || [];
-  const newDms = (r.decisores || []).filter(x => x.nombre && !existing.some(e => norm(e.nombre) === norm(x.nombre))).map(x => ({
-    nombre: x.nombre, cargo: x.cargo, email: x.email, emailStatus: x.email && x.emailOrigen === 'publicado' ? 'publicado' : '', linkedin: x.linkedin, telefono: x.telefono, fuente: 'IA · ' + x.fuente, confianza: { alta: 0.85, media: 0.6, baja: 0.35 }[x.confianza]
-  }));
-  patch.decisionMakers = [...existing, ...newDms];
-  patch.fuentes = [...(c.fuentes || []).filter(f => f.tipo !== 'Investigación IA'), ...(r.fuentes || []).map(f => ({ tipo: 'Investigación IA', detalle: f.titulo, url: f.url }))];
-  patch.pipeline = { ...(c.pipeline || {}), stage: (c.pipeline && c.pipeline.stage && c.pipeline.stage !== 'identificada') ? c.pipeline.stage : 'investigada' };
-  return patch;
-}
+// La aplicación de resultados de investigación vive en argos/sources.js
+// (la comparten el navegador y el motor del servidor).
+const applyResearch = (c, r) => SRC.applyResearch(c, r);
 
 function DrawerResearch({ ctx, c }) {
   const { server, notify, patchCompany } = ctx;
@@ -1747,7 +1713,7 @@ function CriteriaView({ ctx }) {
           <div className="field"><label className="lbl">Peso máximo (puntos en el tope)</label><Num v={cfg.criteria.ventas.peso} on={v => setC('ventas', { peso: v || 0 })} /></div>
           <div className="field"><label className="lbl">Puntos al cumplir el mínimo</label><Num v={cfg.criteria.ventas.puntosMin} on={v => setC('ventas', { puntosMin: v || 0 })} /></div>
         </div>
-        <div className="xs muted">Por defecto: 15 puntos al superar 7,5 M€ y hasta 35 cerca de 20 M€.</div>
+        <div className="xs muted">Por defecto: 35 % del score; 15 puntos al superar 7,5 M€ y hasta 35 cerca de 20 M€.</div>
       </div></div>
       <div className="card"><div className="card-h"><h3>Empleados</h3><span className="hint">peso {cfg.criteria.empleados.peso}%</span></div><div className="card-b">
         <div className="grid g-2" style={{ gap: 10 }}>
@@ -1756,22 +1722,24 @@ function CriteriaView({ ctx }) {
           <div className="field"><label className="lbl">Peso máximo</label><Num v={cfg.criteria.empleados.peso} on={v => setC('empleados', { peso: v || 0 })} /></div>
           <div className="field"><label className="lbl">Puntos en el mínimo</label><Num v={cfg.criteria.empleados.puntosMin} on={v => setC('empleados', { puntosMin: v || 0 })} /></div>
         </div>
+        <div className="xs muted" style={{ marginBottom: 8 }}>Por defecto: 20 a 49 empleados, 25 % del score.</div>
         <div className="field"><label className="lbl">Dirección</label><select className="select" value={cfg.criteria.empleados.direccion} onChange={e => setC('empleados', { direccion: e.target.value })}><option value="asc">Más empleados = más puntos</option><option value="desc">Menos empleados = más puntos</option></select></div>
       </div></div>
-      <div className="card"><div className="card-h"><h3>Trayectoria</h3><span className="hint">peso {cfg.criteria.antiguedad.peso}%</span></div><div className="card-b">
+      <div className="card"><div className="card-h"><h3>Antigüedad</h3><span className="hint">{Number(cfg.criteria.antiguedad.peso) ? 'peso ' + cfg.criteria.antiguedad.peso + '%' : 'requisito, no puntúa'}</span></div><div className="card-b">
         <div className="grid g-2" style={{ gap: 10 }}>
           <div className="field"><label className="lbl">Antigüedad mínima (años)</label><Num v={cfg.criteria.antiguedad.min} on={v => setC('antiguedad', { min: v })} /></div>
           <div className="field"><label className="lbl">Puntuación máxima a partir de (años)</label><Num v={cfg.criteria.antiguedad.cap} on={v => setC('antiguedad', { cap: v })} /></div>
           <div className="field"><label className="lbl">Peso máximo</label><Num v={cfg.criteria.antiguedad.peso} on={v => setC('antiguedad', { peso: v || 0 })} /></div>
           <div className="field"><label className="lbl">Puntos en el mínimo</label><Num v={cfg.criteria.antiguedad.puntosMin} on={v => setC('antiguedad', { puntosMin: v || 0 })} /></div>
         </div>
+        <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={!!cfg.criteria.antiguedad.permitirDesconocido} onChange={e => setC('antiguedad', { permitirDesconocido: e.target.checked })} /> Admitir empresas sin año de fundación conocido («por verificar»): la investigación lo completa</label>
       </div></div>
-      <div className="card"><div className="card-h"><h3>Señales de oportunidad</h3><span className="hint">criterio adicional opcional</span></div><div className="card-b">
-        <div className="field"><label className="lbl">Peso de las señales (0 = no puntúan, sólo informan)</label>
-          <div className="sl"><input type="range" min="0" max="40" value={cfg.signals.peso} onChange={e => setSig({ peso: +e.target.value })} /><b>{cfg.signals.peso}</b></div></div>
+      <div className="card"><div className="card-h"><h3>Información pública</h3><span className="hint">sucesión, transformación y cambios · peso {cfg.signals.peso}%</span></div><div className="card-b">
+        <div className="field"><label className="lbl">Peso de la información pública (0 = no puntúa, sólo informa)</label>
+          <div className="sl"><input type="range" min="0" max="60" value={cfg.signals.peso} onChange={e => setSig({ peso: +e.target.value })} /><b>{cfg.signals.peso}</b></div></div>
         {Object.entries(cfg.signals.items).map(([k, it]) => <div key={k} className="sl small" style={{ marginBottom: 6 }}><span>{it.label}</span>
           <input type="number" className="input" value={it.puntos} onChange={e => setSig({ items: { ...cfg.signals.items, [k]: { ...it, puntos: +e.target.value || 0 } } })} /></div>)}
-        <div className="xs muted">Recomendado para DBCG: 10-20 puntos de peso, para subir empresas sin sucesión resuelta.</div>
+        <div className="xs muted">Por defecto: 40 % del score. Estos datos los obtiene la investigación automática; hasta entonces la empresa puntúa sólo por empleados y ventas (máximo 60).</div>
       </div></div>
     </div>
     <SuccessionMethod />
@@ -1840,9 +1808,13 @@ function MotorSettingsCard({ ctx }) {
   const motor = st.motor;
   const setMotor = p => update(s => ({ ...s, motor: { ...s.motor, ...p } }));
   return <div className="card"><div className="card-h"><h3>Funcionamiento del motor</h3></div><div className="card-b grid" style={{ gap: 10 }}>
-    <label className="row small"><input type="checkbox" checked={motor.activo} onChange={e => setMotor({ activo: e.target.checked })} /> Buscar automáticamente cada día laborable</label>
-    <label className="row small"><input type="checkbox" checked={motor.autoAlta} onChange={e => setMotor({ autoAlta: e.target.checked })} /> Las empresas que cumplen todos los criterios pasan solas a Prioridades</label>
-    <label className="row small">Repetir cada búsqueda cada <input className="input" style={{ width: 70 }} type="number" min="30" value={motor.repetirDias} onChange={e => setMotor({ repetirDias: Number(e.target.value) || 120 })} /> días</label>
+    <label className="row small"><input type="checkbox" checked={motor.activo} onChange={e => setMotor({ activo: e.target.checked })} /> Trabajar automáticamente cada día laborable (cron)</label>
+    <label className="row small"><input type="checkbox" checked={motor.investigarBase} onChange={e => setMotor({ investigarBase: e.target.checked })} /> Investigar solas las empresas de la base que cumplen los criterios (web, decisor, sucesión, cambios)</label>
+    <label className="row small">Máximo de investigaciones al día <input className="input" style={{ width: 70 }} type="number" min="0" max="200" value={motor.maxInvestigarDia} onChange={e => setMotor({ maxInvestigarDia: Math.max(0, Number(e.target.value) || 0) })} /> <span className="muted">(cada una hace varias búsquedas web; controla el gasto en OpenAI)</span></label>
+    <label className="row small">Volver a investigar cada empresa cada <input className="input" style={{ width: 70 }} type="number" min="30" value={motor.reinvestigarDias} onChange={e => setMotor({ reinvestigarDias: Number(e.target.value) || 180 })} /> días</label>
+    <label className="row small"><input type="checkbox" checked={motor.cosechaWeb} onChange={e => setMotor({ cosechaWeb: e.target.checked })} /> Además, descubrir empresas nuevas buscando en la web (más lento y caro)</label>
+    <label className="row small"><input type="checkbox" checked={motor.autoAlta} onChange={e => setMotor({ autoAlta: e.target.checked })} /> Las empresas descubiertas en la web que cumplen pasan solas al pipeline</label>
+    <label className="row small">Repetir cada búsqueda web cada <input className="input" style={{ width: 70 }} type="number" min="30" value={motor.repetirDias} onChange={e => setMotor({ repetirDias: Number(e.target.value) || 120 })} /> días</label>
     <label className="row small">Vigilar cada empresa priorizada cada <input className="input" style={{ width: 70 }} type="number" min="7" value={motor.vigilanciaDias} onChange={e => setMotor({ vigilanciaDias: Number(e.target.value) || 30 })} /> días</label>
   </div></div>;
 }
@@ -1954,54 +1926,59 @@ function ManualCompanyCard({ ctx }) {
 
 function ImportCard({ ctx }) {
   const { update, provByName, notify, st } = ctx;
-  const [rows, setRows] = useState(null);
-  const [map, setMap] = useState({});
-  const [miles, setMiles] = useState(false);
+  const [prev, setPrev] = useState(null);
+  const [solo, setSolo] = useState(true);
+  const [err, setErr] = useState('');
+  const provOf = raw => {
+    const t = String(raw || '').trim();
+    if (/^\d{1,2}$/.test(t)) return t.padStart(2, '0');
+    const n = norm(t), first = norm(t.split(/[\/(,]/)[0]);
+    return provByName[n] || provByName[first] || provByName[first.replace(/ de gran canaria$/, '')] || '';
+  };
   const onFile = async f => {
-    const text = await f.text();
-    const r = parseCSV(text);
-    if (r.length < 2) { notify('CSV vacío'); return; }
-    setRows(r); setMap(guessMapping(r[0]));
+    setErr(''); setPrev(null);
+    try {
+      const rows = /\.xlsx$/i.test(f.name) ? await window.ArgosXlsx.readXlsx(await f.arrayBuffer()) : window.ArgosXlsx.readCsv(await f.text());
+      if (rows.length < 2) throw new Error('El archivo no tiene filas de datos.');
+      const head = rows[0].map(h => norm(String(h || '')));
+      const fuente = head.some(h => h.includes('cepyme')) ? 'CEPYME 500' : 'Listado importado (' + f.name + ')';
+      const r = SRC.importRows(rows, { provinceIdOf: provOf, fuente });
+      const known = new Set(st.companies.map(c => c.id)), knownCif = new Set(st.companies.map(c => c.cif).filter(Boolean));
+      const elig = r.companies.filter(c => S.scoreCompany(c, st.config).eligible);
+      setPrev({ ...r, fuente, file: f.name, elig, nuevas: r.companies.filter(c => !known.has(c.id) && !(c.cif && knownCif.has(c.cif))).length });
+    } catch (e) { setErr(e.message); }
   };
   const doImport = () => {
-    const [h, ...data] = rows;
-    const g = (r, k) => map[k] != null ? (r[map[k]] || '').trim() : '';
-    const out = data.map(r => {
-      const name = g(r, 'name'); if (!name) return null;
-      const provRaw = g(r, 'provincia');
-      const provincia = /^\d{1,2}$/.test(provRaw) ? provRaw.padStart(2, '0') : provByName[norm(provRaw)] || provByName[norm(provRaw).split(/[\/(]/)[0].trim()] || '';
-      const ventas = parseNumber(g(r, 'ventas'));
-      const cnae = g(r, 'cnae');
-      const sector = cnaeToSector(cnae) || (C.SECTORS.find(s => norm(s.label).includes(norm(g(r, 'sector'))) && g(r, 'sector')) || {}).id || 'servicios_empresa';
-      const cont = g(r, 'contacto');
-      const email = g(r, 'emailGenerico');
-      const isGeneric = /^(info|contacto|administracion|comercial|ventas|hola|office|admin)@/i.test(email);
-      const web = g(r, 'web');
-      return {
-        id: 'imp-' + (g(r, 'cif') || norm(name).replace(/[^a-z0-9]+/g, '-')).slice(0, 40),
-        name, cif: g(r, 'cif'), provincia, municipio: g(r, 'municipio'), cnae, sector,
-        fundacion: parseYear(g(r, 'fundacion')), ventas: ventas == null ? null : (miles ? ventas * 1000 : ventas), empleados: parseNumber(g(r, 'empleados')),
-        web: web && !/^https?:/.test(web) ? 'https://' + web : web, telefono: g(r, 'telefono'),
-        emailGenerico: isGeneric || !cont ? email : '',
-        decisionMakers: cont ? [{ nombre: cont, cargo: g(r, 'cargo'), email: isGeneric ? '' : email, emailStatus: '', linkedin: '', fuente: 'Importación CSV', confianza: 0.6 }] : [],
-        signals: { anioNombramiento: parseYear(g(r, 'anioNombramiento')), edadPropietario: parseNumber(g(r, 'edadPropietario')), edadFuente: g(r, 'edadPropietario') ? 'publicada' : null, administradorPrincipal: cont || '' },
-        fuentes: [{ tipo: 'Importación CSV', detalle: 'Importado el ' + new Date().toLocaleDateString('es-ES') }]
-      };
-    }).filter(Boolean);
-    update(s => { const byId = Object.fromEntries(s.companies.map(c => [c.id, c])); out.forEach(c => { byId[c.id] = { ...(byId[c.id] || {}), ...c }; }); return { ...s, companies: Object.values(byId) }; });
-    notify(out.length + ' empresas importadas'); setRows(null);
+    const list = solo ? prev.elig : prev.companies;
+    update(s => {
+      const byId = Object.fromEntries(s.companies.map(c => [c.id, c]));
+      const idByCif = Object.fromEntries(s.companies.filter(c => c.cif).map(c => [c.cif, c.id]));
+      list.forEach(c => {
+        const id = byId[c.id] ? c.id : (c.cif && idByCif[c.cif]) || c.id;
+        const old = byId[id];
+        // Lo ya investigado o trabajado en Argos prevalece sobre el listado.
+        byId[id] = old ? { ...c, ...old, id, fuentes: [...(old.fuentes || []), ...c.fuentes.filter(f => !(old.fuentes || []).some(o => o.tipo === f.tipo))] } : c;
+      });
+      return { ...s, companies: Object.values(byId) };
+    });
+    notify(fmtN(list.length) + ' empresas importadas de ' + prev.fuente);
+    setPrev(null);
   };
-  const FIELDS = [['name', 'Razón social *'], ['cif', 'CIF'], ['provincia', 'Provincia'], ['municipio', 'Municipio'], ['cnae', 'CNAE'], ['sector', 'Sector (texto)'], ['fundacion', 'Fecha/año constitución'], ['ventas', 'Ventas / INCN'], ['empleados', 'Empleados'], ['web', 'Web'], ['telefono', 'Teléfono'], ['emailGenerico', 'Email'], ['contacto', 'Decisor (nombre)'], ['cargo', 'Cargo decisor'], ['anioNombramiento', 'Fecha nombramiento admin.'], ['edadPropietario', 'Edad administrador']];
-  return <div className="card"><div className="card-h"><h3>1 · Importar empresas reales (CSV)</h3><span className="hint">Exportaciones de SABI, eInforma, Axesor, Informa D&B, Iberinform, o tu propia lista</span></div><div className="card-b">
-    <div className="small muted" style={{ marginBottom: 10, lineHeight: 1.6 }}>La forma más fiable de cubrir el mercado completo: exporta de tu base de datos financiera las empresas con <b>INCN 7,5-20 M€, 12-50 empleados y constitución anterior a {YEAR - 20}</b> (con CNAE, provincia, web y teléfono). Argos detecta columnas automáticamente; separador «;» o «,».</div>
-    <input type="file" accept=".csv,.txt" onChange={e => e.target.files[0] && onFile(e.target.files[0])} />
-    {rows && <div style={{ marginTop: 14 }}>
-      <div className="small"><b>{rows.length - 1}</b> filas detectadas. Revisa el mapeo de columnas:</div>
-      <div className="grid g-4" style={{ gap: 8, marginTop: 8 }}>
-        {FIELDS.map(([k, l]) => <div key={k}><label className="lbl">{l}</label><select className="select" value={map[k] ?? ''} onChange={e => setMap({ ...map, [k]: e.target.value === '' ? undefined : +e.target.value })}><option value="">—</option>{rows[0].map((h, i) => <option key={i} value={i}>{h}</option>)}</select></div>)}
+  return <div className="card"><div className="card-h"><h3>Importar base de empresas (Excel o CSV)</h3><span className="hint">CEPYME 500, SABI, eInforma, Axesor, Camerdata o tu propia lista</span></div><div className="card-b">
+    <div className="small muted" style={{ marginBottom: 10, lineHeight: 1.6 }}>Sube el listado y Argos reconoce las columnas (empresa, CIF, web, empleados, ventas, sector, provincia, descripción…). Las empresas que cumplen tus criterios entran directamente en el pipeline y el motor las investiga solo: web, decisor, sucesión y cambios. Los datos se guardan en tu cuenta, no en la web pública.</div>
+    <input type="file" accept=".xlsx,.csv,.txt" onChange={e => e.target.files[0] && onFile(e.target.files[0])} />
+    {err && <div className="banner warn" style={{ marginTop: 10 }}><div>{err}</div></div>}
+    {prev && <div style={{ marginTop: 14 }}>
+      <div className="grid g-4" style={{ gap: 10 }}>
+        <div className="card kpi"><div className="v">{fmtN(prev.stats.importables)}</div><div className="l">Empresas en el archivo</div></div>
+        <div className="card kpi"><div className="v acc">{fmtN(prev.elig.length)}</div><div className="l">Cumplen tus criterios ({st.config.criteria.empleados.min}-{st.config.criteria.empleados.max} empleados, {fmtM(st.config.criteria.ventas.min)}-{fmtM(st.config.criteria.ventas.max)})</div></div>
+        <div className="card kpi"><div className="v">{fmtN(prev.elig.filter(c => c.fundacion == null).length)}</div><div className="l">De ellas, antigüedad por verificar</div></div>
+        <div className="card kpi"><div className="v">{fmtN(prev.nuevas)}</div><div className="l">Nuevas para Argos</div></div>
       </div>
-      <label className="row small" style={{ marginTop: 10 }}><input type="checkbox" checked={miles} onChange={e => setMiles(e.target.checked)} /> Las ventas vienen en miles de euros (habitual en SABI)</label>
-      <div className="row" style={{ marginTop: 10 }}><button className="btn btn-p" disabled={map.name == null} onClick={doImport}>Importar {rows.length - 1} empresas</button><button className="btn btn-g" onClick={() => setRows(null)}>Cancelar</button></div>
+      <div className="xs muted" style={{ marginTop: 8 }}>Fuente: {prev.fuente} · columnas reconocidas: {prev.stats.columnas.join(', ')}{prev.stats.duplicadas ? ' · ' + prev.stats.duplicadas + ' filas duplicadas omitidas' : ''}. Año de los datos según el listado; la investigación los actualiza.</div>
+      <label className="row small" style={{ marginTop: 10 }}><input type="radio" checked={solo} onChange={() => setSolo(true)} /> Importar sólo las {fmtN(prev.elig.length)} que cumplen los criterios (recomendado)</label>
+      <label className="row small"><input type="radio" checked={!solo} onChange={() => setSolo(false)} /> Importar las {fmtN(prev.stats.importables)} (si vas a cambiar los criterios más adelante)</label>
+      <div className="row" style={{ marginTop: 10 }}><button className="btn btn-p" onClick={doImport}>Importar {fmtN(solo ? prev.elig.length : prev.stats.importables)} empresas</button><button className="btn btn-g" onClick={() => setPrev(null)}>Cancelar</button></div>
     </div>}
   </div></div>;
 }
@@ -2064,7 +2041,7 @@ function EngineView({ ctx }) {
         <button className="btn btn-p" disabled={!eng.can || !!eng.busy} onClick={() => eng.step()}>{eng.busy === 'step' ? <><span className="spin" /> Buscando (1-3 min)…</> : 'Buscar ahora' + (queue[0] ? ' · ' + queue[0].provinciaNombre + (queue[0].sectorNombre ? ' · ' + queue[0].sectorNombre : '') : '')}</button>
       </div>
       <div className="pbar" style={{ marginTop: 16 }}><div style={{ width: (pr.total ? pr.hechas / pr.total * 100 : 0) + '%' }} /></div>
-      <div className="small muted" style={{ marginTop: 10, lineHeight: 1.55 }}>El motor recorre solo las {fmtN(provRows.length)} provincias, de la que tiene más PyMEs a la que menos según el INE, y después cada sector en las provincias con más de {fmtN(st.motor.minUniversoSector)} empresas de 10 a 49 asalariados. Repite cada búsqueda cada {st.motor.repetirDias} días. Lo que cumple tus criterios {st.motor.autoAlta ? 'pasa solo a Prioridades, ya puntuado' : 'queda para que lo confirmes'}. {st.motor.activo ? 'Funciona solo cada día laborable (una o dos búsquedas por día con el plan gratuito de Vercel; con el Pro y un cron horario, unas 20 al día).' : <b>La búsqueda automática está en pausa (Ajustes).</b>}</div>
+      <div className="small muted" style={{ marginTop: 10, lineHeight: 1.55 }}>El motor recorre solo las {fmtN(provRows.length)} provincias, de la que tiene más PyMEs a la que menos según el INE, y después cada sector en las provincias con más de {fmtN(st.motor.minUniversoSector)} empresas de 20 a 49 asalariados. Repite cada búsqueda cada {st.motor.repetirDias} días. Lo que cumple tus criterios {st.motor.autoAlta ? 'pasa solo a Prioridades, ya puntuado' : 'queda para que lo confirmes'}. {st.motor.activo ? 'Funciona solo cada día laborable (una o dos búsquedas por día con el plan gratuito de Vercel; con el Pro y un cron horario, unas 20 al día).' : <b>La búsqueda automática está en pausa (Ajustes).</b>}</div>
       {!eng.can && <div className="banner warn" style={{ marginTop: 12 }}><div>El motor funciona en el servidor: necesita sesión iniciada, <b>OPENAI_API_KEY</b> y <b>Vercel KV</b>. {server.authed ? <>Estado: OpenAI {cx.anthropic ? '●' : '○'} · KV {cx.kv ? '●' : '○'}.</> : <a href="#" onClick={e => { e.preventDefault(); ctx.setView('ajustes:datos'); }}>Conectar</a>}</div></div>}
     </div></div>
     <div className="grid g-2">

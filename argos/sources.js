@@ -176,8 +176,26 @@
     vigilanciaDias: 30,            // revisar BORME y prensa de cada empresa del radar
     reinvestigarDias: 180,         // investigación completa de nuevo
     maxVerificarPorPasada: 6,
-    maxVigilarPorPasada: 2
+    maxVigilarPorPasada: 2,
+    investigarBase: true,          // investigar solas las empresas de la base que cumplen
+    maxInvestigarDia: 15,          // tope diario de investigaciones automáticas (coste)
+    cosechaWeb: false              // descubrir empresas nuevas buscando en la web (más caro)
   };
+
+  // Empresas de la base que toca investigar: cumplen los criterios, aún sin
+  // investigación (o caducada) y, opcionalmente, de una zona. Mejor score primero.
+  function dueForResearch(companies, scoring, config, motor, zone) {
+    var m = motor || DEFAULT_MOTOR, z = zone || {}, dias = Number(m.reinvestigarDias) || 180;
+    return companies.filter(function (c) {
+      if (z.provinciaId && c.provincia !== z.provinciaId) return false;
+      if (z.sectorId && c.sector !== z.sectorId) return false;
+      if (c.descartada || (c.pipeline && c.pipeline.stage === 'descartada')) return false;
+      if (c.research && daysSince(c.research.investigadoEn) < dias) return false;
+      if (c.researchError && daysSince(c.researchError.at) < 7) return false;
+      return scoring.scoreCompany(c, config).eligible;
+    }).map(function (c) { return { c: c, s: scoring.scoreCompany(c, config).score }; })
+      .sort(function (a, b) { return b.s - a.s; }).map(function (x) { return x.c; });
+  }
 
   function mergeMotor(saved) {
     var m = JSON.parse(JSON.stringify(DEFAULT_MOTOR));
@@ -281,7 +299,7 @@
   // dirce: argos/data/dirce.json; sectors: ArgosCatalog.SECTORS.
   function universoDe(dirce, id) {
     var d = dirce && dirce.provincias && dirce.provincias[id];
-    return d ? d.e10_19 + d.e20_49 : 0;
+    return d ? d.e20_49 : 0;
   }
   function autoPlan(dirce, provinces, sectors, motor) {
     if (!dirce || !provinces) return [];
@@ -299,7 +317,7 @@
     provs.filter(function (x) { return x.u >= minU; }).forEach(function (x) {
       var ps = secData ? (secData[x.p.id] || {}) : null;
       (sectors || []).forEach(function (sc) {
-        var us = ps ? ((ps[sc.id] || {}).e10_19 || 0) + ((ps[sc.id] || {}).e20_49 || 0) : null;
+        var us = ps ? ((ps[sc.id] || {}).e20_49 || 0) : null;
         if (ps && !us) return;
         f2.push(Object.assign(base(x), { id: 'auto-' + x.p.id + '-' + sc.id, sectorId: sc.id, sectorNombre: sc.label, universoSector: us, fase: 2 }));
       });
@@ -384,10 +402,169 @@
     };
   }
 
+  // --- Importación de listados (Excel/CSV) ----------------------------------
+  // Convierte filas (primera fila = cabecera) en empresas de Argos. Reconoce
+  // las columnas de la base CEPYME 500 y nombres habituales de otras bases
+  // (SABI, Informa, Camerdata). provinceIdOf(nombre) -> id INE o ''.
+  var IMPORT_COLS = {
+    nombre: ['empresa', 'nombre', 'razon social', 'denominacion', 'name', 'company'],
+    cif: ['cif', 'nif', 'cif nif', 'vat'],
+    web: ['pagina web', 'web', 'website', 'url web', 'sitio web'],
+    descripcion: ['descripcion limpia', 'descripcion', 'actividad', 'objeto social', 'description'],
+    anio: ['actualizacion anio', 'ejercicio', 'anio', 'ano', 'year', 'ultimo ejercicio'],
+    empleados: ['empleados', 'n empleados', 'numero de empleados', 'plantilla', 'employees'],
+    ventas: ['ventas eur', 'ventas', 'ingresos de explotacion', 'importe neto cifra de negocios', 'cifra de negocios', 'facturacion', 'revenue'],
+    sector: ['sector', 'sector actividad'],
+    cnae: ['cnae', 'codigo cnae', 'cnae 2009'],
+    provincia: ['ubicacion', 'provincia', 'province'],
+    municipio: ['municipio', 'localidad', 'poblacion', 'ciudad'],
+    fundacion: ['fundacion', 'ano de constitucion', 'anio constitucion', 'fecha constitucion', 'constitucion'],
+    telefono: ['telefono', 'tel', 'phone'],
+    fuenteUrl: ['cepyme500 url', 'url ficha', 'ficha'],
+    crecimiento: ['crecimiento pct', 'crecimiento'],
+    rentabilidad: ['rentabilidad roa pct', 'rentabilidad', 'roa']
+  };
+  var SECTOR_NAMES = [
+    ['industria manufacturera', 'industria'], ['distribucion comercial', 'mayorista'], ['construccion', 'construccion'],
+    ['servicios empresariales', 'servicios_empresa'], ['transporte', 'logistica'], ['economia digital', 'tic'],
+    ['primario', 'agro'], ['agroalimentario', 'agro'], ['hosteleria', 'hosteleria'], ['energia', 'energia'], ['sanidad', 'sanidad'], ['otros', '']
+  ];
+  function plainKey(s) { return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function numOf(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    var t = String(v).trim().replace(/[€\s]/g, '');
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
+    else t = t.replace(',', '.');
+    var n = parseFloat(t);
+    return isFinite(n) ? n : null;
+  }
+  // «fundada en 1963», «nació en 1985», «desde 1972», «constituida en 1990»…
+  var FUND_RE = /(fundad[oa]s?|naci[oó]|nace|cread[oa]|constituid[oa]|inici[oó] su actividad|comenz[oó]|empez[oó]|or[ií]gen(?:es)?|fundaci[oó]n)\D{0,30}?((?:18|19|20)\d\d)/i;
+  var DESDE_RE = /\b(?:desde|en)\s+(?:el\s+a[nñ]o\s+)?((?:18|19|20)\d\d)\s*,?\s*(?:la empresa|la compa[nñ][ií]a|se dedica|ofrece|opera|trabaja|est[aá] dedicad)/i;
+  function fundacionDe(texto, anioDato) {
+    var t = String(texto || ''), m = FUND_RE.exec(t);
+    if (!m) { var d = DESDE_RE.exec(t); if (d) m = [d[0], '', d[1]]; }
+    if (!m) {
+      // «más de 40 años de experiencia/historia/trayectoria»: cota de antigüedad.
+      var a = /m[aá]s de (\d{2,3}) a[nñ]os (?:de|en el|en la|en|dedicad|trabajando|ofreciendo|al servicio)/i.exec(t);
+      if (a && +a[1] >= 10 && +a[1] <= 200) return (anioDato || new Date().getFullYear()) - (+a[1]);
+    }
+    if (!m) return null;
+    var y = +m[2], top = (anioDato || new Date().getFullYear());
+    return y >= 1800 && y <= top ? y : null;
+  }
+  function sectorDeTexto(raw) {
+    var k = plainKey(raw);
+    for (var i = 0; i < SECTOR_NAMES.length; i++) {
+      if (k.indexOf(SECTOR_NAMES[i][0]) === 0) return { id: SECTOR_NAMES[i][1], resto: raw ? String(raw).slice(SECTOR_NAMES[i][0].length).trim() : '' };
+    }
+    return { id: '', resto: '' };
+  }
+  function cleanWeb(w) {
+    var t = String(w || '').trim();
+    t = t.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    // Sólo dominios: algunas bases mezclan texto en esta columna.
+    return /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(t) && t.length <= 100 ? t : '';
+  }
+
+  function importRows(rows, opts) {
+    var o = opts || {};
+    var provOf = o.provinceIdOf || function () { return ''; };
+    var head = (rows[0] || []).map(plainKey), col = {};
+    Object.keys(IMPORT_COLS).forEach(function (f) {
+      var names = IMPORT_COLS[f];
+      for (var i = 0; i < names.length; i++) { var j = head.indexOf(names[i]); if (j >= 0) { col[f] = j; return; } }
+    });
+    if (col.nombre == null) throw new Error('No encuentro la columna con el nombre de la empresa (empresa, nombre o razón social).');
+    var out = [], seen = {}, stats = { filas: rows.length - 1, importables: 0, sinNombre: 0, duplicadas: 0, conFundacion: 0, columnas: Object.keys(col) };
+    var fuente = o.fuente || 'Listado importado';
+    for (var r = 1; r < rows.length; r++) {
+      var row = rows[r] || [], g = function (f) { return col[f] == null ? null : row[col[f]]; };
+      var name = String(g('nombre') || '').trim();
+      if (!name) { stats.sinNombre++; continue; }
+      var cif = normCif(g('cif'));
+      var key = validCifShape(cif) ? 'cif:' + cif : 'n:' + normName(name);
+      if (seen[key]) { stats.duplicadas++; continue; }
+      seen[key] = 1;
+      var anio = numOf(g('anio'));
+      var sec = sectorDeTexto(g('sector'));
+      var provRaw = String(g('provincia') || '').trim() || sec.resto;
+      var desc = String(g('descripcion') || '').trim();
+      var fund = numOf(g('fundacion'));
+      if (fund != null && fund > 3000) fund = null;
+      if (fund == null) fund = fundacionDe(desc, anio);
+      if (fund != null) stats.conFundacion++;
+      var cnae = String(g('cnae') || '').trim();
+      var fuenteUrl = String(g('fuenteUrl') || '').trim();
+      out.push({
+        id: 'imp-' + (validCifShape(cif) ? cif : normName(name).replace(/ /g, '-').slice(0, 60)),
+        name: name, cif: cif, web: cleanWeb(g('web')), municipio: String(g('municipio') || '').trim(),
+        provincia: provRaw ? provOf(provRaw) : '', provinciaNombre: provRaw,
+        sector: sec.id || (cnae ? sectorDeCnae(cnae) : '') || 'servicios_empresa', sectorOrigen: String(g('sector') || '').trim(), cnae: cnae,
+        actividad: desc.length > 400 ? desc.slice(0, 397) + '…' : desc,
+        fundacion: fund, fundacionFuente: fund != null ? (numOf(g('fundacion')) != null ? 'listado' : 'descripción del listado') : '',
+        ventas: numOf(g('ventas')), ventasAnio: anio, empleados: numOf(g('empleados')),
+        telefono: String(g('telefono') || '').trim(),
+        crecimiento: numOf(g('crecimiento')), rentabilidad: numOf(g('rentabilidad')),
+        signals: {}, decisionMakers: [],
+        fuentes: [{ tipo: fuente, detalle: 'Ficha' + (anio ? ' (datos ' + anio + ')' : ''), url: fuenteUrl }],
+        origen: 'importada', importadaEn: new Date().toISOString()
+      });
+    }
+    stats.importables = out.length;
+    return { companies: out, stats: stats };
+  }
+
+  // --- Resultados de investigación -> ficha de empresa ---------------------
+  function successionFacts(h, prev) {
+  if (!h) return {};
+  const tri = v => v === 'si' ? true : v === 'no' ? false : null;
+  return {
+    administradorPrincipal: h.administradorPrincipal || prev.administradorPrincipal || '',
+    organo: h.organo && h.organo !== 'no_verificado' ? h.organo : (prev.organo || null),
+    anioNombramiento: h.anioNombramiento ?? prev.anioNombramiento ?? null,
+    edadPropietario: h.edadPropietario ?? prev.edadPropietario ?? null,
+    edadFuente: h.edadPropietario != null ? h.edadFuente : (prev.edadFuente || null),
+    segundaGeneracion: tri(h.segundaGeneracion) ?? prev.segundaGeneracion ?? null,
+    directivoExterno: tri(h.directivoExterno) ?? prev.directivoExterno ?? null,
+    nombramientosUltimos5: h.nombramientosUltimos5 ?? prev.nombramientosUltimos5 ?? null,
+    senalVenta: !!h.senalVenta, protocoloFamiliar: !!h.protocoloFamiliar, operacionCapital: !!h.operacionCapital,
+    sucesionEvidencias: h.evidencias || []
+  };
+}
+
+  function applyResearch(c, r) {
+  const d = r.datos || {};
+  const patch = { research: r, verificar: false };
+  const setIf = (k, v) => { if (v != null && v !== '' && !(typeof v === 'number' && isNaN(v))) patch[k] = v; };
+  setIf('cif', d.cif); setIf('web', d.web); setIf('telefono', d.telefono); setIf('emailGenerico', d.emailGenerico);
+  setIf('municipio', d.municipio); setIf('fundacion', d.fundacion); if (d.fundacion != null) patch.fundacionFuente = 'investigación'; setIf('ventas', d.ventas); setIf('ventasAnio', d.ventasAnio); setIf('empleados', d.empleados);
+  if (d.cnae && sectorDeCnae(d.cnae)) patch.sector = sectorDeCnae(d.cnae);
+  const owner = (r.propietarios || [])[0];
+  patch.signals = {
+    ...(c.signals || {}),
+    ...successionFacts(r.sucesion, c.signals || {}),
+    familiar: r.familiar,
+    propietario: owner ? owner.nombre : (c.signals || {}).propietario,
+    debilidades: r.debilidades || [],
+    oportunidades: r.oportunidades || [],
+    noticias: (r.noticias || []).map(n => ({ titulo: n.titulo, fecha: n.fecha, url: n.url }))
+  };
+  const existing = c.decisionMakers || [];
+  const newDms = (r.decisores || []).filter(x => x.nombre && !existing.some(e => normName(e.nombre) === normName(x.nombre))).map(x => ({
+    nombre: x.nombre, cargo: x.cargo, email: x.email, emailStatus: x.email && x.emailOrigen === 'publicado' ? 'publicado' : '', linkedin: x.linkedin, telefono: x.telefono, fuente: 'IA · ' + x.fuente, confianza: { alta: 0.85, media: 0.6, baja: 0.35 }[x.confianza]
+  }));
+  patch.decisionMakers = [...existing, ...newDms];
+  patch.fuentes = [...(c.fuentes || []).filter(f => f.tipo !== 'Investigación IA'), ...(r.fuentes || []).map(f => ({ tipo: 'Investigación IA', detalle: f.titulo, url: f.url }))];
+  patch.pipeline = { ...(c.pipeline || {}), stage: (c.pipeline && c.pipeline.stage && c.pipeline.stage !== 'identificada') ? c.pipeline.stage : 'investigada' };
+  return patch;
+}
+
   return {
     FAMILIES: FAMILIES, FAMILY: FAMILY, CONTEXT_SOURCES: CONTEXT_SOURCES, DEFAULT_MOTOR: DEFAULT_MOTOR, CAND_LABELS: CAND_LABELS,
     mergeMotor: mergeMotor, normName: normName, normCif: normCif, validCifShape: validCifShape, keyOf: keyOf, idFor: idFor,
     buildIndex: buildIndex, isKnown: isKnown, harvestPlan: harvestPlan, fillQuery: fillQuery, classify: classify,
-    dueSegments: dueSegments, autoPlan: autoPlan, planProgress: planProgress, universoDe: universoDe, dueForWatch: dueForWatch, mergeCompany: mergeCompany, candidateToCompany: candidateToCompany, daysSince: daysSince
+    dueSegments: dueSegments, autoPlan: autoPlan, planProgress: planProgress, universoDe: universoDe, dueForWatch: dueForWatch, mergeCompany: mergeCompany, candidateToCompany: candidateToCompany, daysSince: daysSince, importRows: importRows, fundacionDe: fundacionDe, applyResearch: applyResearch, successionFacts: successionFacts, dueForResearch: dueForResearch
   };
 });
