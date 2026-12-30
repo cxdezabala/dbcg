@@ -53,7 +53,7 @@ El total se normaliza sobre la suma de pesos, así que nunca supera 100. Tiers: 
 |---|---|---|
 | Universo de empresas con ventas, empleados, CNAE, fecha de constitución | **Importación CSV** de SABI (Bureau van Dijk), eInforma, Axesor, Informa D&B o Iberinform, filtrando INCN 7,5-20 M€, 12-50 empleados y constitución anterior a hace 20 años | Alta (cuentas depositadas en el Registro Mercantil) |
 | Candidatas por segmento sector × provincia | **Motor de búsqueda** (§3 bis): asociaciones empresariales y sus publicaciones, cámaras, empresa familiar, premios, rankings con datos del Registro Mercantil, BORME, bolsas de transmisión, prensa | Cada candidata lleva la URL donde apareció; las cifras se verifican después, también con URL |
-| Propiedad, administradores, sucesión, debilidades, noticias, teléfono, email genérico | **Investigación IA** (Claude con búsqueda web): web corporativa, BORME, prensa, perfiles indexados | Cada dato lleva URL; la IA no completa huecos ni deduce emails |
+| Propiedad, administradores, sucesión, debilidades, noticias, teléfono, email genérico | **Investigación IA** (OpenAI con búsqueda web): web corporativa, BORME, prensa, perfiles indexados | Cada dato lleva URL; la IA no completa huecos ni deduce emails |
 | Emails nominales | **Hunter.io**: emails encontrados en webs públicas, con fuentes; verificación SMTP | Alta si «verificado» o «publicado» |
 | Decisores por dominio (nombre, cargo, LinkedIn) | **Apollo.io** (opcional) | Media |
 | LinkedIn | Enlaces de búsqueda; contacto **manual** | LinkedIn prohíbe el scraping y los mensajes automatizados |
@@ -78,7 +78,7 @@ Actualizar cuando el INE publique un nuevo DIRCE (una vez al año): `npm run arg
 
 **Navegación.** Tres secciones. **Explorar**: el mapa y la lista de empresas comparten la selección (comunidad, provincia, sector); «Buscar empresas aquí» lanza el motor en esa zona (`engine-search`), verifica lo encontrado (`engine-verify`, lotes de 6), busca al decisor de las 3 primeras que cumplen (`research`) y muestra el avance paso a paso y cualquier error (falta de clave, KV, sesión). **Pipeline**: las empresas que cumplen entran solas en «Identificada» y, con decisor, en «Investigada»; pestañas de tablero, tareas de hoy, decisores y secuencias. **Ajustes**: criterios y scoring, motor (plan automático y empresas pendientes), fuentes, mensajes y datos/conexión.
 
-El motor busca empresas reales en fuentes públicas, comprueba sus cifras y vigila los cambios de las que ya están en el radar. Código: `argos/sources.js` (catálogo y lógica pura, con tests), `api/_lib/argos-engine.js` (orquestación sobre KV) y `harvest` / `verify` / `monitor` en `api/_lib/argos-ai.js` (Claude con búsqueda y lectura web).
+El motor busca empresas reales en fuentes públicas, comprueba sus cifras y vigila los cambios de las que ya están en el radar. Código: `argos/sources.js` (catálogo y lógica pura, con tests), `api/_lib/argos-engine.js` (orquestación sobre KV) y `harvest` / `verify` / `monitor` en `api/_lib/argos-ai.js` (OpenAI con búsqueda web).
 
 ```
  PLAN (INE) ─► COSECHA ──────────────────► VERIFICACIÓN ─────────► CLASIFICACIÓN ──► RADAR ──► VIGILANCIA
@@ -156,7 +156,7 @@ Argos usa la misma sesión que Telos Advisor (`TELOS_SESSION_SECRET`, usuarios d
 
 | Variable | Para qué | Obligatoria |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | Motor de búsqueda, investigación y personalización con Claude | Para la IA y el motor |
+| `OPENAI_API_KEY` | Motor de búsqueda, investigación y personalización con OpenAI (modelo: `ARGOS_OPENAI_MODEL`, por defecto `gpt-5-mini`) | Para la IA y el motor |
 | `ARGOS_MODEL` | Modelo (por defecto `claude-opus-5-5`) | No |
 | `HUNTER_API_KEY` | Emails publicados y verificación | Para buscar emails |
 | `APOLLO_API_KEY` | Decisores por dominio | No |
@@ -174,9 +174,9 @@ Argos vive en **www.dbcg.es/argos**, como sub-página del sitio (igual que `/kai
 ### Lista de despliegue
 
 1. **Vista previa.** Cada push a la rama genera una vista previa en Vercel; comprobar que el último despliegue está en verde (estado «Vercel» del commit en GitHub).
-2. **Variables** en *Vercel › Project › Settings › Environment Variables*, para *Production* (y *Preview* si se quiere probar ahí): como mínimo `ANTHROPIC_API_KEY`; para emails, `HUNTER_API_KEY`; para enviar, `ARGOS_FROM`, `ARGOS_REPLY_TO` y `ARGOS_UNSUBSCRIBE_MAILTO`. `TELOS_SESSION_SECRET`, `RESEND_API_KEY`, `CRON_SECRET` y Vercel KV ya existen por Telos: confirmar que siguen enlazados al proyecto. Tras cambiar variables, volver a desplegar.
+2. **Variables** en *Vercel › Project › Settings › Environment Variables*, para *Production* (y *Preview* si se quiere probar ahí): como mínimo `OPENAI_API_KEY`; para emails, `HUNTER_API_KEY`; para enviar, `ARGOS_FROM`, `ARGOS_REPLY_TO` y `ARGOS_UNSUBSCRIBE_MAILTO`. `TELOS_SESSION_SECRET`, `RESEND_API_KEY`, `CRON_SECRET` y Vercel KV ya existen por Telos: confirmar que siguen enlazados al proyecto. Tras cambiar variables, volver a desplegar.
 3. **Producción.** Fusionar la rama en `main` (pull request). Los crons de Vercel sólo se ejecutan en el despliegue de producción.
-4. **Comprobación.** Entrar en `/argos` con un usuario de Telos; en *Ajustes › Datos, conexión y envío* deben aparecer Claude y KV conectados. En *Motor*, pulsar «Buscar ahora» una vez (1-3 min) y ver la búsqueda de Madrid en *Actividad reciente* y sus empresas en *Empresas encontradas*.
+4. **Comprobación.** Entrar en `/argos` con un usuario de Telos; en *Ajustes › Datos, conexión y envío* deben aparecer OpenAI y KV conectados. En *Motor*, pulsar «Buscar ahora» una vez (1-3 min) y ver la búsqueda de Madrid en *Actividad reciente* y sus empresas en *Empresas encontradas*.
 5. **Límites del plan Hobby.** 12 funciones (Argos usa una sola, `api/argos.js`; el proyecto está en 12), crons una vez al día y funciones de hasta 300 s. El motor hace 1-2 búsquedas por día con el cron; para avanzar más rápido, la casilla «Seguir buscando mientras esta pestaña esté abierta» o un plan Pro con cron horario (cambiar `schedule` a `30 * * * 1-5`).
 
 **Coste orientativo de IA:** cada investigación hace hasta 10 búsquedas y 8 lecturas web más dos llamadas al modelo; conviene investigar sólo Tier A/B. La API reintenta en otro modelo si el principal declina una petición (`fallbacks: "default"`).
@@ -190,7 +190,7 @@ Argos vive en **www.dbcg.es/argos**, como sub-página del sitio (igual que `/kai
 
 ## 7. Siguientes pasos sugeridos
 
-1. Configurar `ANTHROPIC_API_KEY` (y `HUNTER_API_KEY`), desplegar y lanzar el motor desde *Motor › Buscar ahora*; revisar a mano las empresas de las primeras provincias (Madrid, Barcelona, Valencia) para afinar fuentes y criterios.
+1. Configurar `OPENAI_API_KEY` (y `HUNTER_API_KEY`), desplegar y lanzar el motor desde *Motor › Buscar ahora*; revisar a mano las empresas de las primeras provincias (Madrid, Barcelona, Valencia) para afinar fuentes y criterios.
 2. Investigar a fondo los Tier A; dejar que la vigilancia mantenga el radar al día.
 3. Ajustar plantillas y peso de señales tras las primeras 30-50 interacciones (tasa de respuesta por canal y servicio).
 4. Posibles ampliaciones: lectura directa de los sumarios diarios del BORME (API de datos abiertos del BOE) para detectar cambios de administrador sin coste de búsqueda, ubicación de cada empresa por municipio en el mapa (requiere un nomenclátor con coordenadas, p. ej. del CNIG), universo por sector y comunidad autónoma (INE, tabla 82308), integración con calendario para agendar reuniones, y métricas de conversión por plantilla.

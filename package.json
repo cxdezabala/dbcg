@@ -9,7 +9,7 @@
     "argos:dirce": "node argos/scripts/update-dirce.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.23.0",
-    "@vercel/kv": "^2.0.0"
+    "@vercel/kv": "^2.0.0",
+    "openai": "^7.82.1"
   }
 }

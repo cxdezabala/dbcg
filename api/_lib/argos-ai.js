@@ -1,6 +1,6 @@
-// Investigación y redacción con Claude (Anthropic API).
-//  - research(): estudia UNA empresa en fuentes públicas (web_search +
-//    web_fetch): propiedad, decisores, sucesión, debilidades, noticias,
+// Investigación y redacción con IA (OpenAI).
+//  - research(): estudia UNA empresa en fuentes públicas (búsqueda web):
+//    propiedad, decisores, sucesión, debilidades, noticias,
 //    datos de contacto publicados. Dos pasos: (1) investigación libre con
 //    herramientas web, que devuelve notas con URLs; (2) estructuración de esas
 //    notas a JSON con salida estructurada (sin herramientas). Separarlo evita
@@ -11,71 +11,57 @@
 //    cámaras, premios, rankings, BORME y prensa; verificación de cifras; y
 //    vigilancia periódica de cambios en las empresas del radar.
 //  - personalize(): adapta una plantilla a una empresa con hechos verificados.
-// Requiere ANTHROPIC_API_KEY. Modelo configurable con ARGOS_MODEL.
+// Proveedor: OpenAI (Responses API con búsqueda web). Requiere OPENAI_API_KEY.
+// Modelo configurable con ARGOS_OPENAI_MODEL.
 
-const { Anthropic } = require('@anthropic-ai/sdk');
-
-const MODEL = process.env.ARGOS_MODEL || 'claude-opus-5-5';
+const PROVIDER = 'openai';
+const MODEL = process.env.ARGOS_OPENAI_MODEL || 'gpt-5-mini';
 const SERVICE_IDS = ['diagnostico', 'sucesion', 'modelo_ia', 'procesos', 'ma', 'micro_pe'];
 
-function configured() { return !!process.env.ANTHROPIC_API_KEY; }
+function configured() { return !!process.env.OPENAI_API_KEY; }
+
 let client;
-function getClient() { if (!client) client = new Anthropic(); return client; }
-
-// Fallback de servidor: si el modelo declina por un clasificador de
-// seguridad, la API reintenta en otro modelo dentro de la misma llamada.
-const FALLBACK = { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' };
-
-const WEB_TOOLS = (searches, fetches) => [
-  { type: 'web_search_20260318', name: 'web_search', max_uses: searches, user_location: { type: 'approximate', country: 'ES', timezone: 'Europe/Madrid' } },
-  { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: fetches }
-];
-
-// Bucle de investigación con herramientas de servidor: reenvía el turno si
-// la API lo pausa (pause_turn). Devuelve texto final + URLs consultadas.
-async function runWebResearch(system, prompt, { searches = 8, fetches = 6, effort = 'medium' } = {}) {
-  const messages = [{ role: 'user', content: prompt }];
-  const urls = new Map();
-  let text = '';
-  for (let turn = 0; turn < 4; turn++) {
-    const stream = getClient().beta.messages.stream({
-      model: MODEL,
-      max_tokens: 32000,
-      system,
-      thinking: { type: 'adaptive' },
-      output_config: { effort },
-      tools: WEB_TOOLS(searches, fetches),
-      messages,
-      ...FALLBACK
-    });
-    const msg = await stream.finalMessage();
-    for (const b of msg.content) {
-      if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) {
-        b.content.forEach(r => { if (r.url) urls.set(r.url, r.title || r.url); });
-      }
-      if (b.type === 'text') {
-        text += b.text;
-        (b.citations || []).forEach(c => { if (c.url) urls.set(c.url, c.title || c.url); });
-      }
-    }
-    if (msg.stop_reason === 'refusal') throw new Error('El modelo declinó la investigación (refusal).');
-    if (msg.stop_reason !== 'pause_turn') break;
-    messages.push({ role: 'assistant', content: msg.content });
-  }
-  return { text, urls: [...urls].map(([url, titulo]) => ({ url, titulo })) };
+function getClient() {
+  if (!client) { const OpenAI = require('openai'); client = new OpenAI(); }
+  return client;
 }
 
-async function structure(schema, instructions, notes) {
-  const res = await getClient().beta.messages.create({
+// Investigación con búsqueda web. Devuelve texto final + URLs consultadas.
+async function runWebResearch(system, prompt, { searches = 8, fetches = 6, effort = 'medium' } = {}) {
+  const res = await getClient().responses.create({
     model: MODEL,
-    max_tokens: 16000,
-    output_config: { effort: 'low', format: { type: 'json_schema', schema } },
-    messages: [{ role: 'user', content: instructions + '\n\n<notas>\n' + notes + '\n</notas>' }],
-    ...FALLBACK
+    instructions: system,
+    input: prompt,
+    tools: [{ type: 'web_search', search_context_size: 'medium', user_location: { type: 'approximate', country: 'ES', timezone: 'Europe/Madrid' } }],
+    max_tool_calls: searches + fetches,
+    reasoning: { effort: effort === 'medium' ? 'medium' : 'low' },
+    include: ['web_search_call.action.sources']
   });
-  if (res.stop_reason === 'refusal') throw new Error('El modelo declinó estructurar la información.');
-  const t = res.content.find(b => b.type === 'text');
-  return JSON.parse(t ? t.text : '{}');
+  const urls = new Map();
+  for (const item of res.output || []) {
+    if (item.type === 'web_search_call' && item.action && Array.isArray(item.action.sources)) {
+      item.action.sources.forEach(s => { if (s.url && !urls.has(s.url)) urls.set(s.url, s.url); });
+    }
+    if (item.type === 'message') {
+      (item.content || []).forEach(c => (c.annotations || []).forEach(an => {
+        if (an.type === 'url_citation' && an.url) urls.set(an.url, an.title || an.url);
+      }));
+    }
+  }
+  return { text: res.output_text || '', urls: [...urls].map(([url, titulo]) => ({ url, titulo })) };
+}
+
+// Salida estructurada (JSON con esquema estricto), sin herramientas.
+async function structure(schema, instructions, notes, system) {
+  const content = notes == null ? instructions : instructions + '\n\n<notas>\n' + notes + '\n</notas>';
+  const res = await getClient().responses.create({
+    model: MODEL,
+    ...(system ? { instructions: system } : {}),
+    input: content,
+    reasoning: { effort: 'low' },
+    text: { format: { type: 'json_schema', name: 'argos', schema, strict: true } }
+  });
+  return JSON.parse(res.output_text || '{}');
 }
 
 // --- Esquemas (todas las claves requeridas, additionalProperties false) ---
@@ -194,7 +180,7 @@ async function harvest({ segmento, plan, criterios, excluir = [], limite = 15 })
 - ventas entre ${c.ventasMin ?? 7.5} y ${c.ventasMax ?? 20} M€, ${c.empMin ?? 12}-${c.empMax ?? 50} empleados, constituidas hace al menos ${c.antigMin ?? 20} años.
 
 Método:
-1. Primero identifica las asociaciones, federaciones, clústeres y la cámara de comercio relevantes para este sector y provincia, y localiza sus directorios de socios, juntas directivas, memorias o noticias con empresas. Consulta (web_fetch) esas páginas.
+1. Primero identifica las asociaciones, federaciones, clústeres y la cámara de comercio relevantes para este sector y provincia, y localiza sus directorios de socios, juntas directivas, memorias o noticias con empresas. Abre y lee esas páginas.
 2. Recorre las familias de fuentes de abajo. Prioriza empresas consolidadas (antigüedad, aniversarios, empresa familiar) y de tamaño mediano; descarta grandes grupos, multinacionales y microempresas evidentes.
 3. Para cada empresa anota dónde apareció (tipo de fuente, nombre de la fuente, URL, contexto: «socio de…», «finalista Premio Pyme 2024», «ranking ventas provincia») y, si los ves en alguna fuente, CIF, web, municipio, año de constitución, ventas (con ejercicio) y empleados, con la URL de esos datos.
 4. Anota también las fuentes útiles que encuentres (directorios de socios, listados de premiados, rankings provinciales) con su URL, para reutilizarlas.
@@ -287,16 +273,7 @@ async function personalize({ template, company, contact, sender, service }) {
     investigacion: company.research ? { resumen: company.research.resumen, sucesion: company.research.sucesion, debilidades: company.research.debilidades, noticias: company.research.noticias, gancho: company.research.gancho } : null,
     contacto: contact || null, servicio: service || null
   });
-  const res = await getClient().beta.messages.create({
-    model: MODEL,
-    max_tokens: 4000,
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: MESSAGE_SCHEMA } },
-    system: 'Redactas mensajes comerciales B2B en español de España para DBCG. Tono: directo, respetuoso, de tú a tú con un empresario; trato de usted. Breve (máx. 150 palabras de cuerpo). Usa sólo los hechos proporcionados; no inventes datos, clientes ni cifras. Mantén la estructura y la intención de la plantilla y conserva literalmente la firma y la línea de baja.',
-    messages: [{ role: 'user', content: `Plantilla (asunto y cuerpo, ya con variables sustituidas):\nASUNTO: ${template.asunto || ''}\n\n${template.cuerpo}\n\nHechos disponibles (JSON):\n${facts}\n\nRemitente: ${sender || ''}\n\nPersonaliza la plantilla con los hechos.` }],
-    ...FALLBACK
-  });
-  const t = res.content.find(b => b.type === 'text');
-  return JSON.parse(t ? t.text : '{}');
+  return structure(MESSAGE_SCHEMA, `Plantilla (asunto y cuerpo, ya con variables sustituidas):\nASUNTO: ${template.asunto || ''}\n\n${template.cuerpo}\n\nHechos disponibles (JSON):\n${facts}\n\nRemitente: ${sender || ''}\n\nPersonaliza la plantilla con los hechos.`, null, 'Redactas mensajes comerciales B2B en español de España para DBCG. Tono: directo, respetuoso, de tú a tú con un empresario; trato de usted. Breve (máx. 150 palabras de cuerpo). Usa sólo los hechos proporcionados; no inventes datos, clientes ni cifras. Mantén la estructura y la intención de la plantilla y conserva literalmente la firma y la línea de baja.');
 }
 
-module.exports = { configured, research, harvest, verify, monitor, personalize, MODEL };
+module.exports = { PROVIDER, configured, research, harvest, verify, monitor, personalize, MODEL };
