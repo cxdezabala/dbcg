@@ -534,12 +534,29 @@
   };
 }
 
-  function applyResearch(c, r) {
+  // La investigación actualiza los datos de la empresa (no se quedan sólo en
+  // la ficha de investigación). Antes guarda los datos de origen (p. ej. el
+  // listado CEPYME) y registra qué cambió. Con opts.scoring y opts.config, si
+  // tras actualizar la empresa ya no cumple los criterios, la descarta.
+  function applyResearch(c, r, opts) {
   const d = r.datos || {};
   const patch = { research: r, verificar: false };
-  const setIf = (k, v) => { if (v != null && v !== '' && !(typeof v === 'number' && isNaN(v))) patch[k] = v; };
-  setIf('cif', d.cif); setIf('web', d.web); setIf('telefono', d.telefono); setIf('emailGenerico', d.emailGenerico);
-  setIf('municipio', d.municipio); setIf('fundacion', d.fundacion); if (d.fundacion != null) patch.fundacionFuente = 'investigación'; setIf('ventas', d.ventas); setIf('ventasAnio', d.ventasAnio); setIf('empleados', d.empleados);
+  const ok = v => v != null && v !== '' && !(typeof v === 'number' && isNaN(v));
+  const setIf = (k, v) => { if (ok(v)) patch[k] = v; };
+  if (!c.datosOrigen) patch.datosOrigen = { ventas: c.ventas, ventasAnio: c.ventasAnio, empleados: c.empleados, fundacion: c.fundacion, fuente: ((c.fuentes || [])[0] || {}).tipo || c.origen || '' };
+  const cambios = [];
+  const track = (k, v, anio) => { if (ok(v) && v !== c[k]) cambios.push({ campo: k, antes: c[k] == null ? null : c[k], despues: v, anio: anio || null }); };
+  // CIF: se conserva el que ya hay si es válido; si no, el primero con forma válida.
+  if (!validCifShape(normCif(c.cif))) { const m = String(d.cif || '').toUpperCase().replace(/[\s.-]/g, '').match(/[A-HJNP-SUVW]\d{7}[0-9A-J]/); if (m) patch.cif = m[0]; }
+  setIf('web', d.web); setIf('telefono', d.telefono); setIf('emailGenerico', d.emailGenerico); setIf('municipio', d.municipio);
+  if (ok(d.fundacion)) { track('fundacion', d.fundacion); patch.fundacion = d.fundacion; patch.fundacionFuente = 'investigación'; }
+  // Ventas y empleados: sólo si el dato es igual o más reciente que el que había.
+  const anioR = Number(d.ventasAnio) || null, anioC = Number(c.ventasAnio) || null;
+  if (!anioC || !anioR || anioR >= anioC) {
+    if (ok(d.ventas)) { track('ventas', d.ventas, anioR); patch.ventas = d.ventas; patch.ventasAnio = anioR || c.ventasAnio; patch.ventasFuente = 'investigación'; }
+    if (ok(d.empleados)) { track('empleados', d.empleados, anioR); patch.empleados = d.empleados; patch.empleadosFuente = 'investigación'; }
+  }
+  patch.cambiosInvestigacion = cambios;
   if (d.cnae && sectorDeCnae(d.cnae)) patch.sector = sectorDeCnae(d.cnae);
   const owner = (r.propietarios || [])[0];
   patch.signals = {
@@ -557,7 +574,17 @@
   }));
   patch.decisionMakers = [...existing, ...newDms];
   patch.fuentes = [...(c.fuentes || []).filter(f => f.tipo !== 'Investigación IA'), ...(r.fuentes || []).map(f => ({ tipo: 'Investigación IA', detalle: f.titulo, url: f.url }))];
-  patch.pipeline = { ...(c.pipeline || {}), stage: (c.pipeline && c.pipeline.stage && c.pipeline.stage !== 'identificada') ? c.pipeline.stage : 'investigada' };
+  const early = !(c.pipeline && c.pipeline.stage) || c.pipeline.stage === 'identificada' || c.pipeline.stage === 'investigada';
+  patch.pipeline = { ...(c.pipeline || {}), stage: early ? 'investigada' : c.pipeline.stage };
+  patch.motivoDescarte = null;
+  if (opts && opts.scoring && opts.config && early) {
+    const sc = opts.scoring.scoreCompany({ ...c, ...patch }, opts.config);
+    if (!sc.eligible) {
+      const cfg = opts.config.criteria, f = sc.fails.map(function (k) { return (cfg[k] || {}).label || k; });
+      patch.pipeline = { ...patch.pipeline, stage: 'descartada' };
+      patch.motivoDescarte = 'Tras investigar ya no cumple: ' + f.join(', ');
+    }
+  }
   return patch;
 }
 
