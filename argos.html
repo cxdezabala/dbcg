@@ -492,6 +492,14 @@ function App() {
   const open = openId ? companies.find(c => c.id === openId) : null;
   const [job, setJob] = useState(null);
   const jobRef = useRef(false);
+  // Empresas investigadas antes de que existiera el descarte automático que ya
+  // no cumplen: pasan a «Descartada» con el motivo (una sola vez).
+  useEffect(() => {
+    const ids = companies.filter(c => c.research && c.stage === 'investigada' && !c.sc.eligible && c.motivoDescarte === undefined).map(c => [c.id, 'Tras investigar ya no cumple: ' + c.sc.fails.map(f => st.config.criteria[f].label).join(', ')]);
+    if (!ids.length) return;
+    const m = new Map(ids);
+    update(s => ({ ...s, companies: s.companies.map(c => m.has(c.id) ? { ...c, motivoDescarte: m.get(c.id), pipeline: { ...(c.pipeline || {}), stage: 'descartada' } } : c) }));
+  }, [companies]);
   // Investigación automática de la base: mientras Argos está abierto, el
   // servidor investiga una a una las empresas que cumplen (web, decisor,
   // sucesión, cambios) hasta el tope diario. El cron diario hace lo mismo.
@@ -526,18 +534,18 @@ function App() {
     setJob({ zona, fase: 1, msg: 'Preparando…' });
     try {
       await api('', { action: 'save-companies', companies: st.companies.filter(c => synced.current.get(c.id) !== JSON.stringify(c)).slice(0, 500) });
-      let hechas = 0, pendientes = 0, error = '';
+      let hechas = 0, descartadas = 0, pendientes = 0, error = '';
       for (let i = 0; i < 3; i++) {
         setJob({ zona, fase: 1, msg: `Investigando empresa ${i + 1} de 3: web, decisor, sucesión y cambios…` });
         try {
           const r = await api('', { action: 'engine-enrich', provinciaId, sectorId });
-          hechas += r.investigadas || 0; pendientes = r.pendientes || 0;
+          hechas += r.investigadas || 0; descartadas += r.descartadas || 0; pendientes = r.pendientes || 0;
           if (r.errores && r.errores.length && !r.investigadas) error = r.errores[0].error;
           if (!pendientes) break;
         } catch (e) { error = e.message; if (!/504/.test(e.message)) break; }
       }
       await refreshServer();
-      setJob({ zona, done: true, investigadas: hechas, pendientes, error: hechas ? '' : error });
+      setJob({ zona, done: true, investigadas: hechas, descartadas, pendientes, error: hechas ? '' : error });
     } catch (e) { setJob({ zona, done: true, error: e.message }); }
     jobRef.current = false;
   };
@@ -567,7 +575,7 @@ function App() {
       const top = altas.slice(0, 3);
       for (let i = 0; i < top.length; i++) {
         J({ fase: 3, msg: `Buscando al decisor de ${top[i].name} (${i + 1} de ${top.length})…` });
-        try { const res = await api('', { action: 'research', company: top[i] }); patchCompany(top[i].id, x => applyResearch(x, res.research)); } catch (e) { /* sigue con la siguiente */ }
+        try { const res = await api('', { action: 'research', company: top[i] }); patchCompany(top[i].id, x => applyResearch(x, res.research, st.config)); } catch (e) { /* sigue con la siguiente */ }
       }
       J({ fase: 4, done: true, verif, aptas, altas: altas.length, decisores: top.length });
       notify(`${zona}: ${r.encontradas || 0} empresas encontradas, ${altas.length} cumplen y entran en el pipeline`);
@@ -733,6 +741,7 @@ function MotorStrip({ ctx }) {
     <span>{fmtN(elig.length)} empresas cumplen tus criterios</span>
     <span>{fmtN(inv)} investigadas</span>
     <span>{fmtN(dueResearch.length)} en cola</span>
+    {companies.some(c => c.motivoDescarte) && <span>{fmtN(companies.filter(c => c.motivoDescarte).length)} descartadas tras investigar</span>}
     <span>hoy {fmtN(quotaUsed)} de {fmtN(st.motor.maxInvestigarDia)}</span>
     {auto.running && <span className="acc"><span className="spin" /> {auto.actual}</span>}
     {auto.error && <span style={{ color: 'var(--accent-ink)' }}>Detenida: {auto.error.slice(0, 120)}</span>}
@@ -753,6 +762,7 @@ function SearchBox({ ctx }) {
   const zone = companies.filter(c => inZone(c) && c.sc.eligible);
   const inv = zone.filter(c => c.research).length;
   const due = SRC.dueForResearch(zone, S, st.config, st.motor).length;
+  const nDesc = companies.filter(c => inZone(c) && c.motivoDescarte).length;
   const total = companies.length;
   const mine = job && job.zona === zona;
   const busy = job && !job.done;
@@ -766,10 +776,11 @@ function SearchBox({ ctx }) {
         <span><b>{fmtN(zone.length)}</b> cumplen criterios</span>
         <span><b>{fmtN(inv)}</b> investigadas</span>
         <span><b>{fmtN(due)}</b> en cola</span>
+        {nDesc > 0 && <span title="Con los datos actualizados por la investigación ya no cumplen los criterios"><b>{fmtN(nDesc)}</b> descartadas</span>}
       </div>
       {mine && <div className={'job' + (job.error ? ' err' : job.done ? ' ok' : '')}>
         {job.error ? <><b>No se pudo completar.</b><div>{errText(job.error)}</div></>
-          : job.done ? <><b>Hecho.</b><div>{job.investigadas != null ? <>{fmtN(job.investigadas)} empresas investigadas; ya están en el <a href="#" onClick={e => { e.preventDefault(); setView('pipeline'); }}>pipeline</a> como «Investigada». Quedan {fmtN(job.pendientes || 0)} en cola.</> : <>{fmtN(job.altas || 0)} empresas nuevas en el pipeline.</>}</div></>
+          : job.done ? <><b>Hecho.</b><div>{job.investigadas != null ? <>{fmtN(job.investigadas)} empresas investigadas: {fmtN(job.investigadas - (job.descartadas || 0))} siguen cumpliendo y pasan a «Investigada» en el <a href="#" onClick={e => { e.preventDefault(); setView('pipeline'); }}>pipeline</a>{job.descartadas ? <>; {fmtN(job.descartadas)} ya no cumplen con los datos actualizados y pasan a «Descartada»</> : null}. Quedan {fmtN(job.pendientes || 0)} en cola.</> : <>{fmtN(job.altas || 0)} empresas nuevas en el pipeline.</>}</div></>
           : <><div className="row" style={{ gap: 8 }}><span className="spin" /><b>Investigando</b></div><div>{job.msg}</div><div className="xs muted" style={{ marginTop: 4 }}>Tarda 1-3 minutos. Puedes seguir navegando.</div></>}
       </div>}
       {auto.error && <div className="job err"><b>Investigación automática detenida.</b><div>{errText(auto.error)}</div><a href="#" onClick={e => { e.preventDefault(); setAuto(a => ({ ...a, error: '' })); }}>Reintentar</a></div>}
@@ -780,6 +791,39 @@ function SearchBox({ ctx }) {
         : <div className="xs muted" style={{ marginTop: 8 }}>No hace falta pulsar: Argos investiga solo las empresas en cola (hasta {fmtN(st.motor.maxInvestigarDia)} al día, quedan {fmtN(quotaLeft)} hoy) y las pasa al <a href="#" onClick={e => { e.preventDefault(); setView('pipeline'); }}>pipeline</a> con web, decisor y señales de sucesión.</div>}
       {st.motor.cosechaWeb && !blocked && <button className="btn btn-g btn-sm" style={{ width: '100%', marginTop: 8 }} disabled={!!busy || secs.length > 1} onClick={() => runSearch(prov, sector)}>Buscar empresas nuevas en la web (más lento y caro)</button>}
     </>}
+  </div></div>;
+}
+
+// Perfil estadístico de las empresas de la base que cumplen, para la zona
+// filtrada: tamaño, crecimiento, rentabilidad, antigüedad del dato y qué ha
+// dado la investigación (cuántas siguen cumpliendo y cuántas no).
+function BaseAnalysis({ ctx }) {
+  const { companies, filters } = ctx;
+  const prov = filters.provincia, secs = filters.sectores;
+  const inZone = c => (!prov || c.provincia === prov) && (!secs.length || secs.includes(c.sector));
+  const zone = companies.filter(inZone);
+  const el = zone.filter(c => c.sc.eligible);
+  const desc = zone.filter(c => c.motivoDescarte);
+  if (!el.length && !desc.length) return null;
+  const med = a => { a = a.filter(x => x != null && !isNaN(x)).sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : null; };
+  const yr = new Date().getFullYear();
+  const viejo = el.filter(c => !c.ventasAnio || yr - c.ventasAnio > 3).length;
+  const inv = zone.filter(c => c.research);
+  const bySec = Object.entries(el.reduce((m, c) => (m[c.sectorNombre] = (m[c.sectorNombre] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const fund = el.filter(c => c.fundacion);
+  return <div className="card"><div className="card-h"><h3>Perfil de la base</h3><span className="hint">{fmtN(el.length)} cumplen</span></div><div className="card-b small" style={{ lineHeight: 1.6 }}>
+    <div className="pfacts">
+      <div><b>{fmtM(med(el.map(c => c.ventas)))}</b><span>ventas medianas</span></div>
+      <div><b>{fmtN(med(el.map(c => c.empleados)))}</b><span>empleados (mediana)</span></div>
+      <div><b>{fmtP(med(el.map(c => c.crecimiento != null ? c.crecimiento * 100 : null)), 0)}</b><span>crecimiento (mediana)</span></div>
+      <div><b>{fmtP(med(el.map(c => c.rentabilidad != null ? c.rentabilidad * 100 : null)), 0)}</b><span>rentabilidad ROA</span></div>
+    </div>
+    <div style={{ marginTop: 10 }}>{bySec.map(([k, n]) => <div key={k} className="row" style={{ gap: 8 }}><span style={{ flex: 1 }}>{k}</span><span className="bar" style={{ width: 90 }}><i style={{ width: (n / bySec[0][1] * 100) + '%' }} /></span><b style={{ width: 30, textAlign: 'right' }}>{n}</b></div>)}</div>
+    <div className="xs muted" style={{ marginTop: 10 }}>
+      {fund.length ? <>Antigüedad mediana {yr - med(fund.map(c => c.fundacion))} años ({fmtN(fund.length)} con fundación conocida). </> : null}
+      {viejo ? <><b>{fmtN(viejo)}</b> tienen cifras de hace más de 3 años: la investigación las actualiza. </> : null}
+      {inv.length ? <>De {fmtN(inv.length)} investigadas, <b>{fmtN(desc.length)}</b> ya no cumplen (han crecido o cambiado) y pasaron a «Descartada».</> : null}
+    </div>
   </div></div>;
 }
 
@@ -958,6 +1002,7 @@ function AtlasView({ ctx }) {
         </div>
         <div className="col-r grid" style={{ alignContent: 'start' }}>
           <SearchBox ctx={ctx} />
+          <BaseAnalysis ctx={ctx} />
           {sel ? <div className="card">
             <div className="card-h"><h3>{provById[sel].name}</h3><span className="hint">{provById[sel].ccaa}</span></div>
             <div className="card-b">
@@ -1187,6 +1232,7 @@ function CompanyDrawer({ ctx, c, onClose }) {
             <ChannelTag plan={c.plan} /><SignalTags c={c} />
             {!c.sc.eligible && <span className="tag bad">No cumple: {c.sc.fails.map(f => ctx.st.config.criteria[f].label).join(', ')}</span>}
           </div>
+          <KeyFigures c={c} />
           <div className="tabs">{[['resumen', 'Resumen'], ['decisores', 'Decisores'], ['ia', 'Investigación IA'], ['secuencia', 'Secuencia'], ['notas', 'Notas']].map(([k, l]) => <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
         </div>
         <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -1199,6 +1245,20 @@ function CompanyDrawer({ ctx, c, onClose }) {
       </div>
     </div>
   );
+}
+
+// Cifras clave siempre visibles en la ficha, con año y fuente, y el dato de
+// origen (p. ej. CEPYME) cuando la investigación lo ha actualizado.
+function KeyFigures({ c }) {
+  const o = c.datosOrigen || {};
+  const src = k => c[k + 'Fuente'] === 'investigación' ? 'investigación' : (o.fuente || ((c.fuentes || [])[0] || {}).tipo || 'base');
+  const before = (k, fmt) => c.datosOrigen && o[k] != null && o[k] !== c[k] ? <span className="muted"> · antes {fmt(o[k])}{k !== 'fundacion' && o.ventasAnio ? ' (' + o.ventasAnio + ')' : ''} en {o.fuente || 'la base'}</span> : null;
+  return <div className="small" style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: '4px 18px' }}>
+    <span><b>Ventas {fmtM(c.ventas)}</b>{c.ventasAnio ? ' (' + c.ventasAnio + ', ' + src('ventas') + ')' : ''}{before('ventas', fmtM)}</span>
+    <span><b>{c.empleados ?? '—'} empleados</b>{before('empleados', v => v)}</span>
+    <span><b>{c.fundacion ? 'Fundada en ' + c.fundacion : 'Fundación sin confirmar'}</b>{c.fundacion ? ' (' + (c.fundacionFuente || 'base') + ')' : ''}</span>
+    {c.motivoDescarte && <span style={{ color: 'var(--accent-ink)', flexBasis: '100%' }}>{c.motivoDescarte}. Se ha movido a «Descartada»; puedes devolverla al pipeline con el selector de etapa.</span>}
+  </div>;
 }
 
 function DrawerSummary({ ctx, c }) {
@@ -1360,7 +1420,7 @@ function DrawerContacts({ ctx, c }) {
 // hecho no encontrado nunca cuenta como riesgo.
 // La aplicación de resultados de investigación vive en argos/sources.js
 // (la comparten el navegador y el motor del servidor).
-const applyResearch = (c, r) => SRC.applyResearch(c, r);
+const applyResearch = (c, r, config) => SRC.applyResearch(c, r, config ? { scoring: S, config } : null);
 
 function DrawerResearch({ ctx, c }) {
   const { server, notify, patchCompany } = ctx;
@@ -1371,7 +1431,7 @@ function DrawerResearch({ ctx, c }) {
     setBusy(true);
     try {
       const res = await api('', { action: 'research', company: { id: c.id, name: c.name, cif: c.cif, web: c.web, municipio: c.municipio, provinciaNombre: c.provinciaNombre, sectorNombre: c.sectorNombre } });
-      patchCompany(c.id, x => applyResearch(x, res.research));
+      patchCompany(c.id, x => applyResearch(x, res.research, ctx.st.config));
       notify('Investigación completada');
     } catch (e) { notify('Error: ' + e.message); }
     setBusy(false);

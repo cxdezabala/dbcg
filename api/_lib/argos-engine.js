@@ -270,11 +270,12 @@ async function enrichCompanies({ provinciaId = '', sectorId = '', limit = 3, ids
     if (deadline && Date.now() > deadline) break;
     try {
       const r = await ai.research({ ...c, provinciaNombre: c.provinciaNombre || provNombre(c.provincia), sectorNombre: sectorNombre(c.sector) });
-      const patch = SRC.applyResearch(c, r);
+      const patch = SRC.applyResearch(c, r, { scoring: SCORING, config });
       const out = { ...c, ...patch };
       delete out.researchError;
+      if (!patch.motivoDescarte) delete out.motivoDescarte;
       await store.putCompanies([out]);
-      hechas.push({ id: c.id, nombre: c.name, decisores: (out.decisionMakers || []).length });
+      hechas.push({ id: c.id, nombre: c.name, decisores: (out.decisionMakers || []).length, descartada: !!patch.motivoDescarte });
     } catch (err) {
       await store.putCompanies([{ ...c, researchError: { at: now(), message: err.message } }]);
       hechas.push({ id: c.id, nombre: c.name, error: err.message });
@@ -288,7 +289,7 @@ async function enrichCompanies({ provinciaId = '', sectorId = '', limit = 3, ids
     await store.setEngine(engine);
     await store.appendLog({ tipo: 'motor', detalle: `Investigación automática: ${hechas.filter(h => !h.error).length} empresas investigadas` });
   }
-  return { investigadas: hechas.filter(h => !h.error).length, errores: hechas.filter(h => h.error), empresas: hechas, pendientes: Math.max(0, pendientes - hechas.length), cupoRestante: quotaLeft(engine, motor) };
+  return { investigadas: hechas.filter(h => !h.error).length, descartadas: hechas.filter(h => h.descartada).length, errores: hechas.filter(h => h.error), empresas: hechas, pendientes: Math.max(0, pendientes - hechas.length), cupoRestante: quotaLeft(engine, motor) };
 }
 
 // --- 4. Programación (cron) --------------------------------------------------

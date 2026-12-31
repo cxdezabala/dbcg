@@ -42,3 +42,19 @@ test('CSV con punto y coma y comillas', () => {
   const rows = X.readCsv('empresa;ventas\n"Acme; S.L.";"1.000"\r\nBeta;2\n');
   assert.deepEqual(rows, [['empresa', 'ventas'], ['Acme; S.L.', '1.000'], ['Beta', '2']]);
 });
+
+test('la investigación actualiza los datos, guarda el origen y descarta si ya no cumple', async () => {
+  const { createRequire } = await import('node:module');
+  const req = createRequire(import.meta.url);
+  const SRC = req('../sources.js'), S = req('../scoring.js');
+  const c = { id: 'imp-B99117996', name: 'BORMAN', cif: 'B99117996', ventas: 19584649, ventasAnio: 2020, empleados: 46, fundacion: 2006, fuentes: [{ tipo: 'CEPYME 500' }], pipeline: { stage: 'identificada' } };
+  const r = { datos: { ventas: 37630000, ventasAnio: 2024, empleados: 60, cif: 'B-99117996 / B99117996' }, sucesion: {}, decisores: [], fuentes: [] };
+  const p = SRC.applyResearch(c, r, { scoring: S, config: S.DEFAULT_CONFIG });
+  assert.equal(p.ventas, 37630000); assert.equal(p.ventasAnio, 2024); assert.equal(p.cif, undefined);
+  assert.deepEqual(p.datosOrigen, { ventas: 19584649, ventasAnio: 2020, empleados: 46, fundacion: 2006, fuente: 'CEPYME 500' });
+  assert.equal(p.pipeline.stage, 'descartada'); assert.match(p.motivoDescarte, /Empleados|Ventas/);
+  assert.equal(p.cambiosInvestigacion.length, 2);
+  // Un dato más antiguo que el que ya hay no lo sustituye.
+  const q = SRC.applyResearch({ ...c, ventasAnio: 2023 }, { datos: { ventas: 5e6, ventasAnio: 2019 } }, { scoring: S, config: S.DEFAULT_CONFIG });
+  assert.equal(q.ventas, undefined); assert.equal(q.pipeline.stage, 'investigada'); assert.equal(q.motivoDescarte, null);
+});
