@@ -270,7 +270,7 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       onClick: onClose
     }, "Cerrar")), children));
   }
-  function useLoad(fn, deps) {
+  function useLoad(fn, deps, ver) {
     const [s, set] = useState({}),
       n = useRef(0);
     const load = useCallback(async () => {
@@ -291,6 +291,10 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       set({});
       load();
     }, [load]);
+    const first = useRef(true);
+    useEffect(() => {
+      if (first.current) first.current = false;else load();
+    }, [ver]);
     return [s.data, s.error, load];
   }
   const Loading = ({
@@ -427,7 +431,9 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       [home, setHome] = useState(null),
       [toast, setToast] = useState(null),
       [menu, setMenu] = useState(false),
-      [pid, setPid] = useState('');
+      [pid, setPid] = useState(''),
+      [ver, setVer] = useState(0),
+      [ficha, setFicha] = useState(null);
     const timer = useRef(0);
     const say = useCallback((m, bad) => {
       clearTimeout(timer.current);
@@ -477,6 +483,31 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
     useEffect(() => {
       if (route.id && ['pipeline', 'configurar'].includes(route.v)) setPid(route.id);
     }, [route]);
+    const running = !!(home && home.enCurso.length);
+    useEffect(() => {
+      if (!running) return;
+      let stop = false,
+        t,
+        bad = 0;
+      const step = async () => {
+        try {
+          const r = await post('engine-tick');
+          bad = 0;
+          if (r.cambios && !stop) {
+            setVer(v => v + 1);
+            await reload();
+          }
+        } catch (e) {
+          if (++bad === 3 && !stop) say('La investigación no avanza: ' + e.message, true);
+        }
+        if (!stop) t = setTimeout(step, bad ? 20000 : 5000);
+      };
+      step();
+      return () => {
+        stop = true;
+        clearTimeout(t);
+      };
+    }, [running, reload, say]);
     const go = to => {
       location.hash = '#/' + to;
     };
@@ -500,17 +531,27 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
     }, toast.m));
     const live = home.pipelines.filter(p => p.status !== 'archivado'),
       cur = live.find(p => p.id === pid) || live[0] || null;
-    const ctx = {
-      status,
-      home,
-      live,
-      cur,
-      setPid,
-      reload,
-      act,
-      say,
-      go
-    };
+    const bump = async () => {
+        setVer(v => v + 1);
+        await reload();
+      },
+      ctx = {
+        status,
+        home,
+        live,
+        cur,
+        setPid,
+        reload,
+        act,
+        say,
+        go,
+        ver,
+        bump,
+        open: (p, id) => setFicha({
+          p,
+          id
+        })
+      };
     const N = ({
       v,
       i,
@@ -617,7 +658,13 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       t: "Esta p\xE1gina no existe"
     }, React.createElement(Btn, {
       onClick: () => go('inicio')
-    }, "Ir al Command Center")))), toast && React.createElement("div", {
+    }, "Ir al Command Center")))), ficha && React.createElement(Ficha, {
+      key: ficha.id,
+      ctx: ctx,
+      pid: ficha.p,
+      id: ficha.id,
+      onClose: () => setFicha(null)
+    }), toast && React.createElement("div", {
       className: 'toast' + (toast.bad ? ' bad' : ''),
       role: toast.bad ? 'alert' : 'status'
     }, toast.m));
@@ -626,6 +673,15 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
     name: '',
     color: '#888'
   };
+  const Name = ({
+    ctx,
+    o,
+    children
+  }) => React.createElement("button", {
+    type: "button",
+    className: "link",
+    onClick: () => ctx.open(o.pipelineId, o.id)
+  }, children || o.nombre);
   const ActionRow = ({
     ctx,
     o
@@ -635,7 +691,10 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
     c: pipeOf(ctx, o.pipelineId).color
   }), React.createElement("div", {
     className: "grow"
-  }, React.createElement("b", null, o.siguiente.accion), React.createElement("span", {
+  }, React.createElement(Name, {
+    ctx: ctx,
+    o: o
+  }, o.siguiente.accion), React.createElement("span", {
     className: "muted"
   }, o.nombre, " \xB7 ", pipeOf(ctx, o.pipelineId).name, " \xB7 ", o.siguiente.motivo)), o.siguiente.urgencia === 3 && React.createElement("span", {
     className: "pill warn"
@@ -687,7 +746,16 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
         day: 'numeric',
         month: 'long'
       }).replace(/^./, x => x.toUpperCase())
-    }), React.createElement("div", {
+    }), home.enCurso.length > 0 && React.createElement("div", {
+      className: "note row wrap"
+    }, React.createElement("span", {
+      className: "spin"
+    }), React.createElement("span", {
+      className: "grow"
+    }, "Investigando en ", home.enCurso.map(r => pipeOf(ctx, r.pipeline_id).name).join(', '), "."), React.createElement(Btn, {
+      k: "q",
+      onClick: () => go('pipeline/' + home.enCurso[0].pipeline_id)
+    }, "Ver progreso")), React.createElement("div", {
       className: "grid g2"
     }, React.createElement("section", {
       className: "card"
@@ -717,13 +785,16 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       c: pipeOf(ctx, o.pipelineId).color
     }), React.createElement("div", {
       className: "grow"
-    }, React.createElement("b", null, o.nombre), React.createElement("span", {
+    }, React.createElement(Name, {
+      ctx: ctx,
+      o: o
+    }), React.createElement("span", {
       className: "muted"
     }, o.porQueAhora || 'Sin motivo registrado', o.contacto ? ` · ${o.contacto.nombre}, ${o.contacto.cargo}` : '')), React.createElement(Score, {
       o: o
     }))), !top.length && React.createElement(Empty, {
       t: "Todav\xEDa no hay prioridades"
-    }, "Aparecer\xE1n cuando el motor de investigaci\xF3n est\xE9 activo (fase 2).")))), React.createElement("div", {
+    }, live.some(p => p.status === 'activo') ? 'Inicia una investigación desde uno de tus pipelines.' : 'Aprueba la misión de un pipeline para empezar a investigar.')))), React.createElement("div", {
       className: "stats mt2"
     }, [['Pipelines activos', live.filter(p => p.status === 'activo').length], ['Nuevas esta semana', sum('nuevas')], ['Por cualificar', sum('por_cualificar')], ['Prioritarias', sum('prioritarias')], ['Relaciones activas', sum('relaciones')], ['Reuniones', sum('reuniones')]].map(([l, n]) => React.createElement("div", {
       key: l
@@ -772,11 +843,13 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
     }, React.createElement("b", null, p.name), p.brief.destacadas.length ? p.brief.destacadas.map(o => React.createElement("div", {
       key: o.id,
       className: "sm"
-    }, React.createElement("b", {
-      style: {
-        display: 'inline'
+    }, React.createElement(Name, {
+      ctx: ctx,
+      o: {
+        ...o,
+        pipelineId: p.id
       }
-    }, o.nombre), " \u2014 ", o.porQueAhora)) : React.createElement("span", {
+    }), " \u2014 ", o.porQueAhora || 'sin motivo registrado')) : React.createElement("span", {
       className: "muted"
     }, "Sin oportunidades suficientemente investigadas esta semana.", p.brief.seguimientos ? ` ${p.brief.seguimientos} ${p.brief.seguimientos === 1 ? 'relación requiere' : 'relaciones requieren'} seguimiento.` : '')))), !live.some(p => p.status === 'activo') && React.createElement(Empty, {
       t: "Sin pipelines activos"
@@ -864,43 +937,75 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       ctx: ctx
     }));
   }
+  const PRIO = {
+    prioritaria: ['Prioritaria', 'ok'],
+    interesante: ['Interesante', ''],
+    baja: ['Baja', ''],
+    no_elegible: ['No cumple requisitos', 'bad'],
+    sin_analizar: ['Sin analizar', '']
+  };
   function OppTable({
     ctx
   }) {
     const p = ctx.cur,
+      [closed, setClosed] = useState(false),
       [d, err, load] = useLoad(() => get('opportunities', {
-        id: p.id
-      }), [p.id]);
-    if (!d) return React.createElement(Loading, {
+        id: p.id,
+        ...(closed ? {
+          closed: 1
+        } : {})
+      }), [p.id, closed], ctx.ver);
+    const list = d ? [...d.oportunidades].sort((a, b) => (a.etapa === 'descubierta') - (b.etapa === 'descubierta')) : [];
+    return React.createElement(React.Fragment, null, React.createElement("label", {
+      className: "row sm",
+      style: {
+        marginBottom: 12
+      }
+    }, React.createElement("input", {
+      type: "checkbox",
+      checked: closed,
+      onChange: e => setClosed(e.target.checked)
+    }), "Ver cerradas y descartadas"), !d ? React.createElement(Loading, {
       error: err,
       retry: load
-    });
-    if (!d.oportunidades.length) return React.createElement("div", {
+    }) : !list.length ? React.createElement("div", {
       className: "card"
     }, React.createElement(Empty, {
-      t: "Sin oportunidades todav\xEDa"
-    }, "El motor que las busca e investiga llega en la fase 2. Mientras tanto puedes dejar lista la misi\xF3n.", React.createElement("br", null), React.createElement(Btn, {
+      t: closed ? 'Nada cerrado ni descartado' : 'Sin oportunidades todavía'
+    }, !closed && React.createElement(React.Fragment, null, React.createElement("span", null, "Inicia una investigaci\xF3n desde la p\xE1gina del pipeline."), React.createElement("br", null), React.createElement(Btn, {
       onClick: () => ctx.go('pipeline/' + p.id)
-    }, "Ver la misi\xF3n")));
-    return React.createElement("div", {
+    }, "Ir al pipeline")))) : React.createElement("div", {
       className: "card tw"
-    }, React.createElement("table", null, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", null, "Organizaci\xF3n"), React.createElement("th", null, "Por qu\xE9 ahora"), React.createElement("th", null, "Etapa"), React.createElement("th", {
+    }, React.createElement("table", null, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", null, "Organizaci\xF3n"), React.createElement("th", null, closed ? 'Motivo' : 'Por qué ahora'), React.createElement("th", null, "Etapa"), React.createElement("th", {
       style: {
         textAlign: 'right'
       }
-    }, "Score"))), React.createElement("tbody", null, d.oportunidades.map(o => React.createElement("tr", {
+    }, "Score"))), React.createElement("tbody", null, list.map(o => React.createElement("tr", {
       key: o.id
-    }, React.createElement("td", null, React.createElement("b", null, o.nombre), React.createElement("div", {
+    }, React.createElement("td", null, React.createElement(Name, {
+      ctx: ctx,
+      o: o
+    }), React.createElement("div", {
       className: "muted sm"
     }, [o.sector, o.lugar].filter(Boolean).join(' · ')), o.origen === 'argos_v1' && React.createElement("span", {
       className: "pill"
-    }, "Heredada de Argos original")), React.createElement("td", null, o.porQueAhora || o.hipotesis || React.createElement("span", {
+    }, "Heredada de Argos original")), React.createElement("td", null, closed ? o.motivoCierre || React.createElement("span", {
       className: "muted"
-    }, "Pendiente de investigar")), React.createElement("td", null, React.createElement("span", {
+    }, "Sin motivo registrado") : o.porQueAhora || (o.senalInicial ? React.createElement("span", {
+      className: "muted"
+    }, "Se\xF1al inicial, sin contrastar: ", o.senalInicial) : o.hipotesis || React.createElement("span", {
+      className: "muted"
+    }, "Pendiente de investigar"))), React.createElement("td", null, React.createElement("span", {
       className: "pill"
     }, stageLabel(p, o.etapa))), React.createElement("td", null, React.createElement(Score, {
       o: o
-    })))))));
+    }), !closed && o.prioridad === 'prioritaria' && React.createElement("div", {
+      style: {
+        textAlign: 'right'
+      }
+    }, React.createElement("span", {
+      className: "pill ok"
+    }, "Prioritaria")))))))));
   }
   function Accounts({
     ctx
@@ -919,7 +1024,7 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       id: ctx.cur.id,
       search,
       offset
-    }), [ctx.cur.id, search, offset]);
+    }), [ctx.cur.id, search, offset], ctx.ver);
     return React.createElement(React.Fragment, null, React.createElement("div", {
       style: {
         marginBottom: 14,
@@ -949,7 +1054,7 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       style: {
         textAlign: 'right'
       }
-    }, "Ventas"), React.createElement("th", null, "Investigada"))), React.createElement("tbody", null, d.cuentas.map(a => React.createElement("tr", {
+    }, "Ventas"), React.createElement("th", null, "Investigada"), React.createElement("th", null))), React.createElement("tbody", null, d.cuentas.map(a => React.createElement("tr", {
       key: a.id
     }, React.createElement("td", null, React.createElement("b", null, a.name), React.createElement("div", {
       className: "muted sm"
@@ -974,7 +1079,12 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       maximumFractionDigits: 1
     }) + ' M€'), React.createElement("td", {
       className: "sm"
-    }, a.researched_at ? when(a.researched_at) : '—'))))), React.createElement("div", {
+    }, a.researched_at ? when(a.researched_at) : '—'), React.createElement("td", null, React.createElement(Btn, {
+      k: "q",
+      "aria-label": 'Investigar ' + a.name,
+      disabled: ctx.cur.status !== 'activo' || !ctx.status.ia,
+      onClick: () => investigate(ctx, ctx.cur.id, a.id, 'research')
+    }, "Investigar")))))), React.createElement("div", {
       className: "row mt"
     }, React.createElement("span", {
       className: "muted sm grow"
@@ -1009,7 +1119,7 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
     const p = ctx.cur,
       [d, err, load] = useLoad(() => get('opportunities', {
         id: p.id
-      }), [p.id]);
+      }), [p.id], ctx.ver);
     if (!d) return React.createElement(Loading, {
       error: err,
       retry: load
@@ -1029,7 +1139,10 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       }, l.length)), l.map(o => React.createElement("div", {
         className: "deal",
         key: o.id
-      }, React.createElement("b", null, o.nombre), React.createElement("div", {
+      }, React.createElement(Name, {
+        ctx: ctx,
+        o: o
+      }), React.createElement("div", {
         className: "muted sm"
       }, (o.stakeholders[0] || {}).nombre || o.sector), o.siguiente && React.createElement("div", {
         className: "sm mt"
@@ -1174,7 +1287,7 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
   }) {
     const [d, err, load] = useLoad(() => get('pipeline', {
         id
-      }), [id]),
+      }), [id], ctx.ver),
       [edit, setEdit] = useState(false),
       [view, setView] = useState(null);
     if (!d) return React.createElement(Loading, {
@@ -1213,9 +1326,11 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
     }, "La misi\xF3n v", d.latest.version, " est\xE1 preparada y espera tu aprobaci\xF3n. ", d.active ? `Sigue vigente la v${d.active.version}.` : '', " ", React.createElement(Btn, {
       k: "q",
       onClick: () => ctx.go('configurar/' + id)
-    }, "Revisar")), p.status === 'activo' && React.createElement("div", {
-      className: "note"
-    }, "Misi\xF3n aprobada. La b\xFAsqueda autom\xE1tica de oportunidades llega en la fase 2; hoy todav\xEDa no se est\xE1 investigando."), React.createElement("div", {
+    }, "Revisar")), d.active && p.status !== 'archivado' && React.createElement(Engine, {
+      ctx: ctx,
+      p: p,
+      mission: d.active.mission
+    }), React.createElement("div", {
       className: "grid g21"
     }, React.createElement("section", {
       className: "card"
@@ -1463,6 +1578,356 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       t: "Supuestos por confirmar",
       v: m.supuestos
     }));
+  }
+  const KINDS = {
+    discovery: 'Buscar organizaciones con señales',
+    research: 'Investigar cada organización',
+    stakeholders: 'Localizar decisores'
+  };
+  const RUN = {
+    en_curso: ['En curso', 'ok'],
+    completada: ['Completada', 'ok'],
+    parcial: ['Incompleta', 'warn'],
+    fallida: ['Fallida', 'bad'],
+    cancelada: ['Cancelada', '']
+  };
+  const usd = n => (n * 0.01).toLocaleString('es-ES', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }) + ' $';
+  const newKey = () => crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random();
+  const investigate = (ctx, pipelineId, accountId, kind) => ctx.act(async () => {
+    await post('research-one', {
+      pipelineId,
+      accountId,
+      kind,
+      key: newKey()
+    });
+    await ctx.bump();
+  }, kind === 'research' ? 'Investigación iniciada' : 'Buscando decisores');
+  const runText = r => {
+    const s = r.summary || {};
+    if (s.tipo === 'individual') return s.nombre;
+    if (s.investigadas == null) return r.status === 'cancelada' ? 'Se conserva lo ya encontrado' : '';
+    return s.investigadas ? `${s.investigadas} investigadas, ${s.relevantes} relevantes${s.descartadas ? `, ${s.descartadas} descartadas por requisitos` : ''}` : r.status === 'completada' ? 'No aparecieron organizaciones nuevas con una señal clara' : 'Sin organizaciones investigadas';
+  };
+  const RunRow = ({
+    r,
+    name
+  }) => React.createElement("div", {
+    className: "item"
+  }, React.createElement("div", {
+    className: "grow"
+  }, React.createElement("b", null, name || ago(r.started_at)), React.createElement("span", {
+    className: "muted"
+  }, name ? ago(r.started_at) + ' · ' : '', [runText(r), num(r.busquedas) + ' búsquedas', num(r.tokens) + ' tokens'].filter(Boolean).join(' · ')), r.error && r.status !== 'cancelada' && React.createElement("div", {
+    className: "sm",
+    style: {
+      color: 'var(--bad)'
+    }
+  }, r.error)), React.createElement("span", {
+    className: 'pill ' + RUN[r.status][1]
+  }, RUN[r.status][0]));
+  function Engine({
+    ctx,
+    p,
+    mission
+  }) {
+    const [d, err, load] = useLoad(() => get('runs', {
+      id: p.id
+    }), [p.id], ctx.ver);
+    if (!d) return React.createElement("section", {
+      className: "card",
+      style: {
+        marginBottom: 16
+      }
+    }, React.createElement(Loading, {
+      error: err,
+      retry: load
+    }));
+    const plan = C.runPlan(mission),
+      live = d.ejecuciones.find(r => r.status === 'en_curso'),
+      past = d.ejecuciones.filter(r => r !== live),
+      used = d.uso.reduce((a, u) => a + u.searches, 0),
+      max = mission.presupuesto.busquedasMes;
+    const start = () => {
+      if (window.confirm(`Argos usará hasta ${plan.busquedas} búsquedas web (${usd(plan.busquedas)} como máximo, más el uso del modelo) y tardará varios minutos. ¿Empezar?`)) return ctx.act(async () => {
+        await post('research-start', {
+          pipelineId: p.id,
+          key: newKey()
+        });
+        await ctx.bump();
+      }, 'Investigación iniciada');
+    };
+    return React.createElement("section", {
+      className: "card",
+      style: {
+        marginBottom: 16
+      }
+    }, React.createElement("div", {
+      className: "row wrap"
+    }, React.createElement("div", {
+      className: "grow"
+    }, React.createElement("h2", null, "Investigaci\xF3n"), React.createElement("p", {
+      className: "muted sm"
+    }, num(used), " de ", num(max), " b\xFAsquedas usadas este mes", !live && used + plan.busquedas > max ? '. Puede que no alcance para una investigación completa.' : '')), live ? React.createElement(Btn, {
+      onClick: () => window.confirm('¿Cancelar la investigación? Se conserva lo ya encontrado.') && ctx.act(async () => {
+        await post('research-cancel', {
+          pipelineId: p.id,
+          runId: live.id
+        });
+        await ctx.bump();
+      }, 'Investigación cancelada')
+    }, "Cancelar") : React.createElement(Btn, {
+      k: "p",
+      disabled: p.status !== 'activo' || !ctx.status.ia,
+      onClick: start
+    }, "Buscar oportunidades")), !ctx.status.ia && React.createElement("div", {
+      className: "note warn mt"
+    }, "Falta OPENAI_API_KEY en Vercel para poder investigar."), live && React.createElement("div", {
+      className: "mt"
+    }, p.status === 'pausado' && React.createElement("div", {
+      className: "note warn"
+    }, "En pausa: continuar\xE1 cuando reanudes el pipeline."), Object.entries(KINDS).map(([k, l]) => {
+      const j = live.trabajos.filter(x => x.kind === k),
+        done = j.filter(x => ['hecho', 'fallido', 'cancelado'].includes(x.status)).length,
+        bad = j.filter(x => x.status === 'fallido').length,
+        retry = j.find(x => x.status === 'reintento');
+      return live.summary.tipo === 'individual' && !j.length ? null : React.createElement("div", {
+        className: "item",
+        key: k
+      }, React.createElement("div", {
+        className: "grow"
+      }, React.createElement("b", null, l), React.createElement("span", {
+        className: "muted"
+      }, j.length ? `${done} de ${j.length}` : 'En espera', bad ? ` · ${bad} con error` : '', retry ? ` · Reintentando: ${retry.error}` : ''), React.createElement("div", {
+        className: "pbar mt",
+        role: "progressbar",
+        "aria-label": l,
+        "aria-valuenow": j.length ? Math.round(done / j.length * 100) : 0
+      }, React.createElement("i", {
+        style: {
+          width: (j.length ? done / j.length * 100 : 0) + '%'
+        }
+      }))));
+    }), React.createElement("p", {
+      className: "muted sm mt"
+    }, "Avanza mientras Argos est\xE9 abierto en cualquier p\xE1gina. Si lo cierras, continuar\xE1 cuando vuelvas.")), past.length > 0 && React.createElement("details", {
+      className: "more mt"
+    }, React.createElement("summary", null, "\xDAltima: ", RUN[past[0].status][0].toLowerCase(), " \xB7 ", ago(past[0].started_at)), past.slice(0, 5).map(r => React.createElement(RunRow, {
+      key: r.id,
+      r: r
+    }))));
+  }
+  const TIPO = {
+    verificado: ['Verificado', 'ok'],
+    estimacion: ['Estimación', 'warn'],
+    hipotesis: ['Hipótesis', '']
+  };
+  const Link = ({
+    u,
+    children
+  }) => C.safeUrl(u) ? React.createElement("a", {
+    href: C.safeUrl(u),
+    target: "_blank",
+    rel: "noopener noreferrer"
+  }, children || C.domainOf(u)) : null;
+  const CRIT = {
+    cumple: ['Cumple', 'ok'],
+    no_cumple: ['No cumple', 'bad'],
+    por_confirmar: ['Por confirmar', 'warn']
+  };
+  function Ficha({
+    ctx,
+    pid,
+    id,
+    onClose
+  }) {
+    const [o, err, load] = useLoad(() => get('opportunity', {
+        id: pid,
+        oppId: id
+      }), [pid, id], ctx.ver),
+      [why, setWhy] = useState(null),
+      p = pipeOf(ctx, pid);
+    if (!o) return React.createElement(Drawer, {
+      title: "Oportunidad",
+      onClose: onClose
+    }, React.createElement(Loading, {
+      error: err,
+      retry: load
+    }));
+    const v = o.valoracion && o.valoracion.items,
+      busy = ctx.home.enCurso.some(r => r.pipeline_id === pid),
+      can = p.status === 'activo' && ctx.status.ia && !busy;
+    const decide = (decision, ok, motivo) => ctx.act(async () => {
+      await post('opportunity-decide', {
+        pipelineId: pid,
+        id,
+        decision,
+        motivo
+      });
+      setWhy(null);
+      await ctx.bump();
+    }, ok);
+    const T = ({
+        t,
+        x
+      }) => x ? React.createElement("div", {
+        className: "mt"
+      }, React.createElement("h3", null, t), React.createElement("p", null, x)) : null,
+      open = ['descubierta', 'por_cualificar'].includes(o.etapa);
+    return React.createElement(Drawer, {
+      title: o.nombre,
+      onClose: onClose
+    }, React.createElement("div", {
+      className: "ctx"
+    }, React.createElement(Dot, {
+      c: p.color
+    }), p.name), React.createElement("p", {
+      className: "muted sm"
+    }, [o.sector, o.lugar, o.pais].filter(Boolean).join(' · '), " ", o.web && React.createElement(Link, {
+      u: o.web
+    })), React.createElement("div", {
+      className: "row wrap mt"
+    }, React.createElement("span", {
+      className: "pill"
+    }, stageLabel(p, o.etapa)), o.investigadaEn && React.createElement("span", {
+      className: 'pill ' + PRIO[o.prioridad][1]
+    }, PRIO[o.prioridad][0]), o.elegible && o.elegible !== 'no_elegible' && React.createElement("span", {
+      className: 'pill ' + (o.elegible === 'elegible' ? 'ok' : 'warn')
+    }, o.elegible === 'elegible' ? 'Cumple los requisitos' : 'Requisitos por confirmar')), o.motivoCierre && React.createElement("div", {
+      className: "note mt"
+    }, o.motivoCierre), !o.investigadaEn && React.createElement("div", {
+      className: "note mt"
+    }, o.descubrimiento ? React.createElement(React.Fragment, null, React.createElement("b", null, "Se\xF1al inicial, sin contrastar:"), " ", o.descubrimiento.senal.hecho, " ", React.createElement(Link, {
+      u: o.descubrimiento.senal.url
+    }, "Ver fuente")) : 'Todavía no se ha investigado con Argos 2.0.'), React.createElement("div", {
+      className: "row wrap mt"
+    }, open && React.createElement(Btn, {
+      k: "p",
+      onClick: () => decide('cualificar', 'Oportunidad cualificada')
+    }, "Merece la pena"), (open || ['cualificada', 'stakeholders'].includes(o.etapa)) && React.createElement(Btn, {
+      onClick: () => setWhy('')
+    }, "Descartar"), o.etapa === 'descartada' && React.createElement(Btn, {
+      k: "p",
+      onClick: () => decide('recuperar', 'Oportunidad recuperada')
+    }, "Recuperar"), React.createElement(Btn, {
+      disabled: !can,
+      onClick: () => investigate(ctx, pid, o.account_id, 'research')
+    }, o.investigadaEn ? 'Volver a investigar' : 'Investigar'), React.createElement(Btn, {
+      disabled: !can,
+      onClick: () => investigate(ctx, pid, o.account_id, 'stakeholders')
+    }, "Buscar decisores")), busy && React.createElement("p", {
+      className: "muted sm mt"
+    }, "Hay una investigaci\xF3n en curso en este pipeline."), why != null && React.createElement("div", {
+      className: "mt"
+    }, React.createElement(Field, {
+      label: "\xBFPor qu\xE9 la descartas?",
+      value: why,
+      onChange: setWhy,
+      maxLength: "400",
+      autoFocus: true
+    }), React.createElement(Btn, {
+      k: "d",
+      disabled: !why.trim(),
+      onClick: () => decide('descartar', 'Oportunidad descartada', why)
+    }, "Confirmar descarte")), React.createElement(T, {
+      t: "Por qu\xE9 ahora",
+      x: o.porQueAhora
+    }), React.createElement(T, {
+      t: "Hip\xF3tesis de necesidad",
+      x: o.hipotesis
+    }), React.createElement(T, {
+      t: "Qu\xE9 podr\xEDamos aportar",
+      x: o.solucion
+    }), v && React.createElement("div", {
+      className: "mt2"
+    }, React.createElement("div", {
+      className: "row"
+    }, React.createElement("h3", {
+      className: "grow"
+    }, "Valoraci\xF3n"), React.createElement(Score, {
+      o: o
+    })), v.dimensiones.map(i => React.createElement("div", {
+      className: "dim",
+      key: i.id
+    }, React.createElement("div", {
+      className: "row sm"
+    }, React.createElement("b", {
+      className: "grow"
+    }, i.label), React.createElement("span", {
+      className: "muted"
+    }, i.nivel == null ? 'Sin datos' : `${Math.round(i.nivel)} de 5`, " \xB7 pesa ", i.peso, " %")), React.createElement("div", {
+      className: "pbar"
+    }, React.createElement("i", {
+      style: {
+        width: (i.nivel || 0) * 20 + '%'
+      }
+    })), i.motivo && React.createElement("p", {
+      className: "muted sm"
+    }, i.motivo))), v.pendientes.length > 0 && React.createElement("p", {
+      className: "sm muted"
+    }, "No cuenta en el score: ", v.pendientes.join(', ').toLowerCase(), "."), React.createElement("p", {
+      className: "sm muted"
+    }, "Confianza ", o.confianza, " de 100: ", v.confianza.motivos.join(' · '), ". Valorada con la misi\xF3n v", o.valoracion.version, ".")), v && v.elegibilidad.length > 0 && React.createElement("div", {
+      className: "mt2"
+    }, React.createElement("h3", null, "Requisitos y exclusiones"), v.elegibilidad.map(i => React.createElement("div", {
+      className: "item",
+      key: i.id
+    }, React.createElement("div", {
+      className: "grow"
+    }, React.createElement("b", null, i.tipo === 'exclusion' ? 'Exclusión: ' : '', i.texto), React.createElement("span", {
+      className: "muted"
+    }, i.motivo, " ", React.createElement(Link, {
+      u: i.url
+    }))), React.createElement("span", {
+      className: 'pill ' + CRIT[i.estado][1]
+    }, i.tipo === 'exclusion' ? {
+      cumple: 'No incurre',
+      no_cumple: 'Incurre',
+      por_confirmar: 'Por confirmar'
+    }[i.estado] : CRIT[i.estado][0])))), React.createElement("div", {
+      className: "mt2"
+    }, React.createElement("h3", null, "Personas clave"), o.personas.length ? o.personas.map(s => React.createElement("div", {
+      className: "item",
+      key: s.id
+    }, React.createElement("div", {
+      className: "grow"
+    }, React.createElement("b", null, s.nombre), React.createElement("span", {
+      className: "muted"
+    }, [s.cargo, C.ROLES[s.rol]].filter(Boolean).join(' · ')), React.createElement("div", {
+      className: "sm row wrap"
+    }, s.perfil && React.createElement(Link, {
+      u: s.perfil
+    }, "Perfil"), s.fuente && React.createElement(Link, {
+      u: s.fuente
+    }, "Fuente: ", C.domainOf(s.fuente)), s.verified_at && React.createElement("span", {
+      className: "muted"
+    }, "Contrastado el ", when(s.verified_at)))), React.createElement("span", {
+      className: 'pill ' + (s.verificado ? 'ok' : 'warn')
+    }, s.verificado ? 'Cargo verificado' : 'Por verificar'))) : React.createElement("p", {
+      className: "muted sm"
+    }, "Sin decisores localizados.")), o.evidencias.length > 0 && React.createElement("div", {
+      className: "mt2"
+    }, React.createElement("h3", null, "Pruebas"), o.evidencias.map(e => React.createElement("div", {
+      className: "item",
+      key: e.id
+    }, React.createElement("div", {
+      className: "grow"
+    }, e.dato, React.createElement("div", {
+      className: "muted sm"
+    }, e.url ? React.createElement(Link, {
+      u: e.url
+    }, e.titulo || C.domainOf(e.url)) : 'Sin fuente', e.fecha ? ' · ' + e.fecha : '', e.url && e.traza === 'no_contrastada' ? ' · la fuente no se pudo contrastar' : '')), React.createElement("span", {
+      className: 'pill ' + TIPO[e.tipo][1]
+    }, TIPO[e.tipo][0])))), React.createElement(List, {
+      t: "Por confirmar",
+      v: o.dudas
+    }), (o.empleados || o.ventas) && React.createElement("p", {
+      className: "muted sm mt2"
+    }, [o.empleados && num(o.empleados) + ' empleados', o.ventas && (o.ventas / 1e6).toLocaleString('es-ES', {
+      maximumFractionDigits: 1
+    }) + ' M€ de ventas'].filter(Boolean).join(' · ')));
   }
   const V1_PARTS = ['empresas', 'secuencias', 'candidatas', 'ajustes', 'bajas', 'registro', 'motor'];
   function V1Import({
@@ -2283,6 +2748,7 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
   }) {
     const [log, e1, l1] = useLoad(() => get('audit'), []),
       [ex, e2, l2] = useLoad(() => get('exclusions'), []),
+      [ru, e3, l3] = useLoad(() => get('runs'), [], ctx.ver),
       [k, setK] = useState('email'),
       [v, setV] = useState(''),
       arch = ctx.home.pipelines.filter(p => p.status === 'archivado');
@@ -2314,7 +2780,7 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       ctx: ctx
     })), React.createElement("div", {
       className: "note"
-    }, "La investigaci\xF3n autom\xE1tica, los costes por ejecuci\xF3n y su programaci\xF3n llegan en las fases 2 y 4. Argos 2.0 no env\xEDa ning\xFAn mensaje."), React.createElement("div", {
+    }, "Las investigaciones se inician a mano; la programaci\xF3n semanal llega en la fase 4. Argos 2.0 no env\xEDa ning\xFAn mensaje."), React.createElement("div", {
       className: "grid g2"
     }, React.createElement("section", {
       className: "card"
@@ -2327,7 +2793,7 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
     }), React.createElement(Conn, {
       ok: ctx.status.ia,
       t: "OpenAI",
-      d: "Asistente de configuraci\xF3n"
+      d: "Asistente e investigaci\xF3n"
     }), React.createElement(Conn, {
       ok: ctx.status.v1,
       t: "Argos original",
@@ -2392,7 +2858,54 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
         });
         await Promise.all([l1(), l2()]);
       }, 'Baja retirada')
-    }, "Quitar")))))), arch.length > 0 && React.createElement("section", {
+    }, "Quitar")))))), React.createElement("div", {
+      className: "grid g2 mt2"
+    }, React.createElement("section", {
+      className: "card"
+    }, React.createElement("h2", null, "Consumo de este mes"), React.createElement("div", {
+      className: "mt"
+    }, !ru ? React.createElement(Loading, {
+      error: e3,
+      retry: l3
+    }) : ru.limites.length || ru.uso.length ? ctx.home.pipelines.map(p => {
+      const u = ru.uso.filter(x => x.pipeline_id === p.id),
+        l = ru.limites.find(x => x.pipeline_id === p.id),
+        n = u.reduce((a, x) => a + x.searches, 0),
+        t = u.reduce((a, x) => a + x.tokens, 0);
+      return u.length || l ? React.createElement("div", {
+        className: "item",
+        key: p.id
+      }, React.createElement(Dot, {
+        c: p.color
+      }), React.createElement("div", {
+        className: "grow"
+      }, React.createElement("b", null, p.name), React.createElement("span", {
+        className: "muted"
+      }, num(n), l ? ' de ' + num(l.presupuesto.busquedasMes) : '', " b\xFAsquedas (", usd(n), ") \xB7 ", num(t), " tokens"), l && React.createElement("div", {
+        className: "pbar mt"
+      }, React.createElement("i", {
+        style: {
+          width: Math.min(100, n / (l.presupuesto.busquedasMes || 1) * 100) + '%'
+        }
+      })))) : null;
+    }) : React.createElement(Empty, {
+      t: "Sin consumo este mes"
+    })), React.createElement("p", {
+      className: "muted sm mt"
+    }, "Importe estimado a 10 $ por 1.000 b\xFAsquedas. El coste del modelo va aparte: cons\xFAltalo en OpenAI.")), React.createElement("section", {
+      className: "card"
+    }, React.createElement("h2", null, "\xDAltimas investigaciones"), React.createElement("div", {
+      className: "mt"
+    }, !ru ? React.createElement(Loading, {
+      error: e3,
+      retry: l3
+    }) : ru.ejecuciones.length ? ru.ejecuciones.slice(0, 8).map(r => React.createElement(RunRow, {
+      key: r.id,
+      r: r,
+      name: pipeOf(ctx, r.pipeline_id).name
+    })) : React.createElement(Empty, {
+      t: "Ninguna todav\xEDa"
+    })))), arch.length > 0 && React.createElement("section", {
       className: "card mt2"
     }, React.createElement("h2", null, "Pipelines archivados"), React.createElement("div", {
       className: "mt"

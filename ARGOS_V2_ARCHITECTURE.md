@@ -1,6 +1,6 @@
 # Argos 2.0 — Auditoría, arquitectura y plan
 
-Estado: **arquitectura aprobada; fase 1 desarrollada y probada en local**, pendiente de validar en staging (apartado 8).
+Estado: **arquitectura aprobada; fases 1 y 2 desarrolladas y probadas en local con IA simulada**, pendientes de validar en staging (apartados 8 y 9).
 Rama: `feature/argos-v2`. De Argos original solo cambia una línea de delegación en `api/argos.js`.
 
 ## 1. Resumen
@@ -235,7 +235,7 @@ Aprobadas: 1, 4 y 6. Pendientes: 2, 3 y 5.
 
 Pipelines sin límite de número, asistente de tres pasos con y sin IA, misiones versionadas con aprobación, exportar e importar configuraciones, Command Center, bajas de contacto, registro de actividad e importación reversible desde v1.
 
-**Todavía no**: el motor de investigación (fase 2); editar relaciones, notas y mensajes (fase 3); ejecución programada (fase 4); aprendizaje (fase 5). La interfaz lo indica en cada pantalla. Las tablas y las reglas de scoring ya existen, pero aún no las alimenta nada.
+**Todavía no**: editar relaciones, notas y mensajes (fase 3); ejecución programada (fase 4); aprendizaje (fase 5). La interfaz lo indica en cada pantalla.
 
 ### Instalación en staging
 
@@ -259,13 +259,39 @@ DATABASE_URL=postgres://localhost/argos_test npm run test:argos2
 DATABASE_URL=postgres://localhost/argos_test npm run test:argos2:e2e
 ```
 
-Las dos últimas **borran** la base indicada y solo aceptan una local cuyo nombre contenga `test`. En ellas la IA y KV son simulados. Sin `DATABASE_URL`, las pruebas de integración se omiten.
+Las dos últimas **borran** la base indicada y solo aceptan una local cuyo nombre contenga `test`. Las del motor usan otra con el mismo nombre terminado en `b` (`argos_testb`). En ellas la IA y KV son simulados. Sin `DATABASE_URL`, las pruebas de integración se omiten.
 
 ### Deshacer
 
 - **Aplicación**: promover el despliegue anterior en Vercel. Las tablas viven en el esquema `argos2` y nada más las usa.
 - **Importación desde v1**: *Deshacer importación* en el pipeline. KV nunca se modifica.
 - **Base de datos**: `node scripts/argos2-db.js revertir --confirmar` elimina las tablas y sus datos; antes, crear una rama de Neon como copia.
+
+## 9. Fase 2: motor de investigación
+
+Código en `api/_lib/argos2/engine.js` (cola y resultados), `ai.js` (proveedor) y `prompts.js` (instrucciones versionadas).
+
+**Recorrido.** *Buscar oportunidades* lanza hasta 4 ángulos de búsqueda, investiga 1,5 veces el objetivo de la misión y busca decisores solo en las relevantes. También se puede investigar una organización concreta desde *Base de cuentas* o su ficha.
+
+**Quién hace avanzar la cola.** En esta fase, el navegador: llama a `engine-tick` cada pocos segundos mientras Argos está abierto. OpenAI trabaja por su cuenta en segundo plano; si se cierra la ventana, la ejecución continúa al volver. La ejecución con el navegador cerrado es de la fase 4 y llamará a la misma función.
+
+**Cuándo algo falla**
+
+| Situación | Qué ocurre |
+|---|---|
+| Error temporal, respuesta incompleta o caducada en OpenAI | Hasta 3 intentos; después, trabajo fallido |
+| Clave rechazada o sin saldo | Se detiene la ejecución y se muestra el motivo |
+| La IA contesta sin consultar internet | Cuenta como fallo, no como «sin resultados» |
+| OpenAI no devuelve las fuentes consultadas | Nada se marca como verificado |
+| Presupuesto mensual insuficiente | No se lanza lo que no cabe; la ejecución queda *incompleta* |
+
+**Qué se envía a OpenAI**: la oferta, la misión, los datos públicos de la organización investigada y los nombres que ya encontró el motor en ese pipeline. No se envían notas, documentos, ni la cartera importada, salvo la organización que pidas investigar. El modo en segundo plano obliga a guardar la respuesta en OpenAI; Argos la borra tras recogerla. Las canceladas o caducadas quedan sujetas al plazo de conservación de OpenAI.
+
+**Confianza.** Con pruebas de un solo sitio web no pasa de 65 sobre 100.
+
+**Por comprobar en staging con la clave real**: que el modo en segundo plano devuelva las fuentes (hay un [aviso de fallo](https://github.com/openai/openai-node/issues/1676)), la calidad de lo encontrado, el tiempo y el coste.
+
+**Base de datos.** Añade la migración `002_motor`. Si la fase 1 ya estaba preparada, Argos pedirá pulsar otra vez *Preparar base de datos*; no se pierde nada.
 
 ## Fuentes
 

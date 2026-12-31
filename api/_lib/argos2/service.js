@@ -1,4 +1,4 @@
-// Servicios de Argos 2.0 (fase 1). Toda función que toca datos comerciales
+// Servicios de Argos 2.0 . Toda función que toca datos comerciales
 // recibe el pipeline y filtra por él; la base lo vuelve a exigir con claves compuestas.
 const core = require('../../../argos2/core.js');
 const db = require('./db');
@@ -14,6 +14,10 @@ const text = (v, max, label) => { const s = clean(String(v == null ? '' : v)).tr
 const month = () => new Date().toISOString().slice(0, 7) + '-01';
 
 const audit = (q, actor, pid, action, summary, entity, detail) => q('insert into audit_logs (actor, pipeline_id, action, summary, entity_id, detail) values ($1,$2,$3,$4,$5,$6)', [actor, pid, action, summary, entity || null, JSON.stringify(detail || {})]);
+// Consumo del mes. Se anota siempre, también si la respuesta no sirve.
+const usageRow = async (q, pid) => (await q('select coalesce(sum(searches),0)::float8 busquedas, coalesce(sum(input_tokens+output_tokens),0)::float8 tokens from usage_metrics where pipeline_id=$1 and month=$2', [pid, month()]))[0];
+const addUsage = (q, pid, kind, searches, u) => q(`insert into usage_metrics (pipeline_id, month, kind, calls, searches, input_tokens, output_tokens) values ($1,$2,$3,1,$4,$5,$6)
+  on conflict (pipeline_id, month, kind) do update set calls=usage_metrics.calls+1, searches=usage_metrics.searches+excluded.searches, input_tokens=usage_metrics.input_tokens+excluded.input_tokens, output_tokens=usage_metrics.output_tokens+excluded.output_tokens`, [pid, month(), kind, searches, u.input, u.output]);
 async function pipelineRow(q, pid, lock) {
   const [p] = await q(`select * from pipelines where id=$1${lock ? ' for update' : ''}`, [uuid(pid)]);
   if (!p) throw fail(404, 'Pipeline no encontrado'); return p;
@@ -54,24 +58,25 @@ const updatePipeline = (actor, b) => db.tx(async q => {
 });
 
 const COUNTS = `select o.pipeline_id, count(*)::int total, count(*) filter (where stage='por_cualificar')::int por_cualificar,
-  count(*) filter (where o.created_at > now() - interval '7 days' and stage not in ('perdida','descartada') and origin='motor')::int nuevas,
+  count(*) filter (where o.created_at > now() - interval '7 days' and stage not in ('descubierta','perdida','descartada') and origin='motor')::int nuevas,
   count(*) filter (where priority='prioritaria' and stage not in ('ganada','perdida','descartada'))::int prioritarias,
   count(*) filter (where stage = any($1))::int relaciones, count(*) filter (where stage='reunion')::int reuniones from opportunities o group by 1`;
 const NO_COUNTS = { total: 0, por_cualificar: 0, nuevas: 0, prioritarias: 0, relaciones: 0, reuniones: 0 };
 
 // --- Lecturas -------------------------------------------------------------------
-async function openOpportunities(q, pid) {
+async function openOpportunities(q, pid, closed) {
+  const which = `o.stage ${closed ? '' : 'not '}in ('ganada','perdida','descartada')`;
   const cond = pid ? 'and o.pipeline_id=$1' : '', args = pid ? [pid] : [];
-  const rows = await q(`select o.id, o.pipeline_id, o.stage, o.priority, o.score, o.confidence, o.eligibility, o.why_now, o.need_hypothesis, o.next_follow_up::text, o.last_interaction_at, o.researched_at, o.created_at, o.updated_at, o.origin, a.name, a.sector, a.location
-    from opportunities o join accounts a on a.pipeline_id=o.pipeline_id and a.id=o.account_id where o.stage not in ('ganada','perdida','descartada') ${cond} order by o.score desc nulls last, o.updated_at desc limit 2000`, args);
+  const rows = await q(`select o.id, o.pipeline_id, o.stage, o.priority, o.score, o.confidence, o.eligibility, o.why_now, o.need_hypothesis, o.next_follow_up::text, o.last_interaction_at, o.researched_at, o.created_at, o.updated_at, o.origin, o.close_reason, o.discovery, a.name, a.sector, a.location
+    from opportunities o join accounts a on a.pipeline_id=o.pipeline_id and a.id=o.account_id where ${which} ${cond} order by o.score desc nulls last, o.updated_at desc limit 2000`, args);
   const group = (list, key) => { const m = {}; list.forEach(x => { (m[x[key]] = m[x[key]] || []).push(x); }); return m; };
   const [st, ta, si] = [
-    group(await q(`select o.id opp, s.name nombre, s.title cargo, s.role rol, s.verified verificado from stakeholders s join opportunities o on o.pipeline_id=s.pipeline_id and o.account_id=s.account_id where o.stage not in ('ganada','perdida','descartada') ${cond}`, args), 'opp'),
+    group(await q(`select o.id opp, s.name nombre, s.title cargo, s.role rol, s.verified verificado from stakeholders s join opportunities o on o.pipeline_id=s.pipeline_id and o.account_id=s.account_id where ${which} ${cond}`, args), 'opp'),
     group(await q(`select opportunity_id opp, id, title texto, due_on::text fecha, false hecha from commercial_tasks o where done_at is null and opportunity_id is not null ${cond}`, args), 'opp'),
     group(await q(`select opportunity_id opp, title titulo, relevant relevante, not seen nueva from opportunity_signals o where relevant ${cond}`, args), 'opp')
   ];
   return rows.map(r => {
-    const o = { id: r.id, pipelineId: r.pipeline_id, nombre: r.name, sector: r.sector, lugar: r.location, etapa: r.stage, prioridad: r.priority, score: r.score, confianza: r.confidence, elegible: r.eligibility, porQueAhora: r.why_now, hipotesis: r.need_hypothesis, seguimiento: r.next_follow_up, ultimaInteraccion: r.last_interaction_at, investigadaEn: r.researched_at, creada: r.created_at, origen: r.origin, stakeholders: st[r.id] || [], tareas: ta[r.id] || [], senales: si[r.id] || [] };
+    const o = { id: r.id, pipelineId: r.pipeline_id, nombre: r.name, sector: r.sector, lugar: r.location, etapa: r.stage, prioridad: r.priority, score: r.score, confianza: r.confidence, elegible: r.eligibility, porQueAhora: r.why_now, hipotesis: r.need_hypothesis, seguimiento: r.next_follow_up, ultimaInteraccion: r.last_interaction_at, investigadaEn: r.researched_at, creada: r.created_at, origen: r.origin, motivoCierre: r.close_reason, senalInicial: r.researched_at ? null : ((r.discovery || {}).senal || {}).hecho || null, stakeholders: st[r.id] || [], tareas: ta[r.id] || [], senales: si[r.id] || [] };
     return { ...o, siguiente: core.nextAction(o) };
   });
 }
@@ -91,6 +96,7 @@ const home = () => db.tx(async q => {
       const own = opps.filter(o => o.pipelineId === p.id).map(o => ({ ...o, actualizada: null }));
       return { ...p, counts: c, brief: weekly(own, mission) };
     }),
+    enCurso: await q("select r.pipeline_id, r.id from research_runs r join pipelines p on p.id=r.pipeline_id where r.status='en_curso' and p.status='activo'"),
     acciones: acciones.slice(0, 50).map(slim), prioritarias: opps.filter(o => o.prioridad === 'prioritaria').slice(0, 6).map(slim), tareas: loose, actividad: activity
   };
 });
@@ -108,7 +114,7 @@ const getPipeline = pid => db.tx(async q => {
   return { pipeline: p, brief: { ...core.EMPTY_BRIEF, ...m.brief }, rev: m.rev, versions, latest: latest || null, active: active || null, cuentas: acc, usage, batches };
 });
 const getVersion = (pid, id) => db.tx(async q => { const [v] = await q('select id, version, mission, brief, origin, created_at, approved_at from pipeline_mission_versions where pipeline_id=$1 and id=$2', [uuid(pid), uuid(id)]); if (!v) throw fail(404, 'Versión no encontrada'); return v; });
-const listOpportunities = pid => db.tx(async q => { await pipelineRow(q, pid); return { oportunidades: await openOpportunities(q, pid) }; });
+const listOpportunities = (pid, closed) => db.tx(async q => { await pipelineRow(q, pid); return { oportunidades: await openOpportunities(q, pid, closed) }; });
 const listAccounts = (pid, { search, offset }) => db.tx(async q => {
   await pipelineRow(q, pid); const s = '%' + core.normName(text(search, 100)).replace(/[%_\\]/g, '') + '%', off = Math.max(0, parseInt(offset, 10) || 0);
   const rows = await q(`select a.id, a.name, a.website, a.location, a.sector, a.employees, a.revenue_eur::float8 revenue_eur, a.origin, a.dismissed, count(*) over()::int total, (select max(researched_at) from account_research r where r.pipeline_id=a.pipeline_id and r.account_id=a.id) researched_at
@@ -157,16 +163,13 @@ async function runAssistant(actor, pid, kind, input, file) {
   await db.tx(async q => {
     await pipelineRow(q, pid);
     const [m] = await q('select v.mission from pipeline_missions m left join pipeline_mission_versions v on v.pipeline_id=m.pipeline_id and v.id=m.active_version_id where m.pipeline_id=$1', [pid]);
-    const [u] = await q('select coalesce(sum(input_tokens+output_tokens),0)::float8 t from usage_metrics where pipeline_id=$1 and month=$2', [pid, month()]);
     const max = ((m.mission || {}).presupuesto || core.DEFAULT_BUDGET).tokensMes;
-    if (u.t >= max) throw fail(429, 'Este pipeline ha agotado su presupuesto de IA del mes');
+    if ((await usageRow(q, pid)).tokens >= max) throw fail(429, 'Este pipeline ha agotado su presupuesto de IA del mes');
   });
   const p = prompts[kind]; let r;
   try { r = await ai.structured({ ...p.build(input), schema: p.schema, effort: p.effort, file }); }
   catch (e) { console.error('[argos2] ia', kind, e.status || '', e.message); throw fail(502, ai.explain(e)); }
-  // El consumo se anota siempre, también si la respuesta no sirve.
-  await db.tx(q => q(`insert into usage_metrics (pipeline_id, month, kind, calls, input_tokens, output_tokens) values ($1,$2,$3,1,$4,$5)
-    on conflict (pipeline_id, month, kind) do update set calls=usage_metrics.calls+1, input_tokens=usage_metrics.input_tokens+excluded.input_tokens, output_tokens=usage_metrics.output_tokens+excluded.output_tokens`, [pid, month(), 'asistente', r.usage.input, r.usage.output]));
+  await db.tx(q => addUsage(q, pid, 'asistente', 0, r.usage));
   if (r.error) throw fail(502, r.error);
   return { data: r.data, model: r.model, promptVersion: p.version };
 }
@@ -233,4 +236,4 @@ const addExclusion = (actor, b) => db.tx(async q => {
 });
 const removeExclusion = (actor, b) => db.tx(async q => { await q('delete from contact_exclusions where id=$1', [uuid(b.id)]); await audit(q, actor, null, 'exclusion.quitar', 'Baja de contacto retirada'); return { ok: true }; });
 
-module.exports = { fail, uuid, text, clean, audit, pipelineRow, exclusionKey, createPipeline, updatePipeline, home, getPipeline, getVersion, listOpportunities, listAccounts, saveBrief, saveMission, approveMission, suggest, generateMission, readDocument, exportConfig, importConfig, duplicate, auditLog, listExclusions, addExclusion, removeExclusion };
+module.exports = { usageRow, addUsage, fail, uuid, text, clean, audit, pipelineRow, exclusionKey, createPipeline, updatePipeline, home, getPipeline, getVersion, listOpportunities, listAccounts, saveBrief, saveMission, approveMission, suggest, generateMission, readDocument, exportConfig, importConfig, duplicate, auditLog, listExclusions, addExclusion, removeExclusion };

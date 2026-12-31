@@ -152,4 +152,22 @@ drop table if exists audit_logs, usage_metrics, contact_exclusions, learning_rec
 drop table if exists pipeline_missions, pipeline_mission_versions, pipelines cascade;
 drop function if exists argos2_inmutable();
 `
+}, {
+  id: '002_motor',
+  up: `
+-- Una sola investigación en curso por pipeline: evita dobles clics y gastos duplicados.
+create unique index research_runs_one on research_runs (pipeline_id) where status = 'en_curso';
+alter table research_jobs add column launched_at timestamptz, add column searches int not null default 0, add column tokens bigint not null default 0;
+create index research_jobs_run on research_jobs (run_id);
+-- Al reinvestigar, las pruebas anteriores se conservan pero dejan de contar.
+alter table evidence_sources add column current boolean not null default true;
+alter table opportunities add column discovery jsonb;
+`,
+  down: `
+alter table opportunities drop column discovery;
+alter table evidence_sources drop column current;
+drop index research_jobs_run;
+alter table research_jobs drop column launched_at, drop column searches, drop column tokens;
+drop index research_runs_one;
+`
 }];

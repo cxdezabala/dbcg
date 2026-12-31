@@ -28,8 +28,8 @@ after(() => db.close());
 
 test('sin base preparada se explica, y prepararla dos veces es inocuo', { skip }, async () => {
   assert.equal((await call('GET', 'home')).status, 503);
-  assert.deepEqual((await get('status')).pendientes, ['001_inicial']);
-  assert.equal((await post('db-migrate')).aplicadas.length, 1); assert.equal((await post('db-migrate')).aplicadas.length, 0);
+  const todas = (await get('status')).pendientes; assert.equal(todas[0], '001_inicial');
+  assert.equal((await post('db-migrate')).aplicadas.length, todas.length); assert.equal((await post('db-migrate')).aplicadas.length, 0);
 });
 test('acceso: sin sesión 401, usuario ajeno 403, otro origen 403, sin lista nadie', { skip }, async () => {
   for (const a of ['home', 'pipeline', 'export', 'v1-backup']) assert.equal((await call('GET', a, {}, { email: null })).status, 401);

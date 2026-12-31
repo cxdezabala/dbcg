@@ -107,7 +107,8 @@
     const doms = new Set(ver.map(e => domainOf(e.url)).filter(Boolean)).size;
     const total = elig ? elig.items.length : 0;
     const resuelto = total ? (total - elig.dudas) / total : 1;
-    const valor = round5(clamp(45 * ratio + 30 * Math.min(doms, 3) / 3 + 25 * resuelto, 0, 100));
+    // Con un solo sitio, por buenas que sean las pruebas, la confianza no llega a «alta».
+    const valor = round5(clamp(45 * ratio + 30 * Math.min(doms, 3) / 3 + 25 * resuelto, 0, doms < 2 ? 65 : 100));
     const motivos = [`${ver.length} de ${ev.length} datos con fuente consultada`, `${doms} ${doms === 1 ? 'sitio distinto' : 'sitios distintos'}`];
     if (elig && elig.dudas) motivos.push(`${elig.dudas} ${elig.dudas === 1 ? 'requisito' : 'requisitos'} por confirmar`);
     return { valor, banda: valor >= 70 ? 'alta' : valor >= 40 ? 'media' : 'baja', motivos };
@@ -212,6 +213,14 @@
   // --- Presupuesto ------------------------------------------------------------
   // Coste previsto de cada función, para no lanzar lo que no cabe en el límite mensual.
   const JOB_COST = { discovery: { busquedas: 14, tokens: 120000 }, research: { busquedas: 10, tokens: 90000 }, stakeholders: { busquedas: 8, tokens: 60000 }, monitoring: { busquedas: 5, tokens: 40000 } };
+  // Tamaño máximo de una investigación completa. Se investiga algo más de lo
+  // pedido porque parte de lo encontrado se cae al comprobarlo.
+  function runPlan(mission) {
+    const m = mission || {}, n = clamp(((m.cadencia || {}).oportunidadesPorCiclo) || 5, 1, 20);
+    const p = { objetivo: n, angulos: Math.min(Math.ceil(n / 3), 4, (m.estrategiaBusqueda || []).length), investigar: Math.ceil(n * 1.5), decisores: n };
+    const t = k => p.angulos * JOB_COST.discovery[k] + p.investigar * JOB_COST.research[k] + p.decisores * JOB_COST.stakeholders[k];
+    return { ...p, busquedas: t('busquedas'), tokens: t('tokens') };
+  }
   function budgetAllows(presupuesto, uso, enCurso, tipo) {
     const p = { ...DEFAULT_BUDGET, ...(presupuesto || {}) }, u = uso || {};
     const res = (enCurso || []).reduce((a, t) => ({ b: a.b + JOB_COST[t].busquedas, t: a.t + JOB_COST[t].tokens }), { b: 0, t: 0 });
@@ -314,6 +323,6 @@
   return {
     STAGES, STAGE_IDS, CLOSED, ACTIVE_RELATION, ENGINE_STAGES, DIMENSIONS, DEFAULT_WEIGHTS, DEFAULT_THRESHOLDS, ROLES, FREQUENCIES, DEFAULT_BUDGET, JOB_COST, EMPTY_BRIEF, BRIEF_REQUIRED, MESSAGE_TYPES, FEEDBACK, DAYS,
     safeUrl, urlKey, domainOf, traceUrl, traceEvidence, normName, orgKeys, eligibility, confidence, accessibility, opportunityScore, priority, evaluate, criteriaOf,
-    briefMissing, cleanBrief, missionFromBrief, normalizeMission, missionProblems, budgetAllows, daysSince, nextAction, reviewMessage, byPriority, weeklyBrief, kpis
+    briefMissing, cleanBrief, missionFromBrief, normalizeMission, missionProblems, budgetAllows, runPlan, daysSince, nextAction, reviewMessage, byPriority, weeklyBrief, kpis
   };
 });
