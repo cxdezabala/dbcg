@@ -515,7 +515,7 @@ function App() {
     const t = setTimeout(async () => {
       if (autoRef.current) return;
       autoRef.current = true;
-      setAuto(a => ({ ...a, running: true, actual: dueResearch[0].name }));
+      setAuto(a => ({ ...a, running: true, actual: dueResearch[0].name, since: Date.now() }));
       try {
         const r = await api('', { action: 'engine-step' });
         if (r.error) setAuto(a => ({ ...a, running: false, error: r.error }));
@@ -730,6 +730,15 @@ function Onboarding({ ctx }) {
 }
 
 // Franja de estado del motor, encima del mapa.
+// Empresa que se está investigando ahora, con el tiempo transcurrido: cada
+// investigación tarda 1-3 minutos (búsquedas web y lectura de fuentes).
+function AutoNow({ auto }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(t); }, []);
+  const sec = Math.max(0, Math.round((Date.now() - (auto.since || Date.now())) / 1000));
+  return <span title="Cada investigación tarda de 1 a 3 minutos: busca y lee la web, el BORME, la prensa y rankings. Al terminar empieza la siguiente."><span className="spin" /> Investigando ahora: <b>{auto.actual}</b> · {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, '0')} <span className="muted">(1-3 min por empresa)</span></span>;
+}
+
 function MotorStrip({ ctx }) {
   const { st, setView, auto, dueResearch, quotaLeft, quotaUsed, canAuto, companies } = ctx;
   const elig = companies.filter(c => c.sc.eligible);
@@ -743,7 +752,7 @@ function MotorStrip({ ctx }) {
     <span>{fmtN(dueResearch.length)} en cola</span>
     {companies.some(c => c.motivoDescarte) && <span>{fmtN(companies.filter(c => c.motivoDescarte).length)} descartadas tras investigar</span>}
     <span>hoy {fmtN(quotaUsed)} de {fmtN(st.motor.maxInvestigarDia)}</span>
-    {auto.running && <span className="acc"><span className="spin" /> {auto.actual}</span>}
+    {auto.running && <AutoNow auto={auto} />}
     {auto.error && <span style={{ color: 'var(--accent-ink)' }}>Detenida: {auto.error.slice(0, 120)}</span>}
     <div style={{ flex: 1 }} />
     <a href="#" onClick={e => { e.preventDefault(); setView('ajustes:motor'); }}>Detalle del motor</a>
