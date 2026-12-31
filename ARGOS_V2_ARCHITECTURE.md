@@ -157,7 +157,23 @@ Las 20 entidades del encargo, en Postgres:
 
 React compilado antes de publicar, en lugar de en el navegador: carga más ligera y una política de seguridad de contenido sin `unsafe-eval` ni `unsafe-inline` en scripts. Navegación lateral: Command Center, Oportunidades, CRM relacional, Acciones pendientes, Mis pipelines, Motor y gobernanza. Selector de pipeline siempre visible y ficha lateral. Paleta petróleo, teal, blanco y gris neutro.
 
-**Prototipo pendiente de revisar**: el sitio exige iniciar sesión en ChatGPT. La dirección visual de este apartado sale solo del encargo escrito; hacen falta los archivos fuente o capturas antes de diseñar pantallas.
+**Prototipo revisado** (archivo HTML ejecutado en escritorio y móvil). Se adopta como referencia visual; su código no se reutiliza, porque guarda en `localStorage`, usa manejadores en línea incompatibles con la política de seguridad y todos sus datos son ficticios.
+
+Se conserva: barra lateral petróleo (`#102d38`), acción teal (`#007b78`), fondo `#f4f7f8`, un color por pipeline, ficha lateral, asistente de tres pasos, nombres de navegación y tono de los textos.
+
+| En el prototipo | En Argos 2.0 | Motivo |
+|---|---|---|
+| Las prioridades y acciones quedan por debajo de los pipelines y casi fuera de la primera pantalla (1440×900) | Arriba, «Qué hacer hoy» y oportunidades prioritarias; las tarjetas de pipelines, debajo | El Command Center debe responder de inmediato |
+| Sin Weekly Brief | Un resumen por pipeline | Encargo, apartado 11 |
+| 8 etapas; el Kanban salta a dos filas | 13 etapas en una fila desplazable; cerradas, nurturing y descartadas, plegadas | Encargo, apartado 12 |
+| Un score exacto (92) y umbral 85 | Score en múltiplos de 5, junto a confianza y elegibilidad; umbral por pipeline, inicial 70 | Evitar falsa precisión |
+| Ficha: hipótesis, señal, rol, nota, valoración | Se añaden por qué ahora, solución, dudas, fuentes con fecha y personas verificadas; la siguiente acción pasa arriba | Encargo, apartado 10 |
+| 4 valoraciones | 6, con motivo libre | Encargo, apartado 16 |
+| Asistente con 8 campos de texto | Se añaden los que faltan: requisitos, deseables, documentación, presupuesto y horario, plegados como opcionales con sugerencias | Mantenerlo por debajo de diez minutos |
+| Mensaje con `[nombre]` sin rellenar | No se ofrece mensaje hasta tener una persona verificada | Evitar envíos genéricos |
+| En móvil (390 px) la página se desborda a 620 px | Sin desbordamiento horizontal; se probará en cada fase | Interfaz responsive |
+
+El contenido de ejemplo del prototipo para el pipeline C (clientes, decisores y señales) **no se carga**: el encargo pide dejarlo como borrador sin inventar criterios. Los de A y B sirven como propuesta inicial editable.
 
 **Contact Workspace**: persona verificada → nota generada → edición → copiar y abrir perfil → «Enviada» → respuesta → siguiente mensaje y recordatorio. LinkedIn se abre como enlace; no hay scraping, bots ni envíos automáticos. La futura integración queda tras una interfaz de canal con un único canal activo, el manual. Un rechazo detiene los seguimientos y registra la exclusión.
 
