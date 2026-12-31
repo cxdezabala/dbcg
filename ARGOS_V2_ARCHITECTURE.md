@@ -64,7 +64,7 @@ En v2 los cuatro desaparecen por diseño: transacciones, registro solo de inserc
 
 | Límite | Dato | Origen |
 |---|---|---|
-| Funciones | El proyecto tiene 12. Un despliegue de prueba con 13 **falló** | Prueba en Preview; coincide con el tope de Hobby que ya documenta el código. No he podido leer el registro de Vercel |
+| Funciones | El proyecto tiene 12. Un despliegue de prueba con 13 **falló**; al retirar la función, volvió a completarse | Prueba en Preview; coincide con el tope de Hobby que ya documenta el código. No he podido leer el registro de Vercel |
 | Duración | 300 s como máximo en Hobby | Documentación de Vercel |
 | Cron clásico | Una vez al día en Hobby, solo en producción | Documentación de Vercel |
 | Vercel Schedules (sucesor) | Cada 15 min en Hobby, con zona horaria y también en Preview | Documentación de Vercel. **Por comprobar en staging**: otra página aún indica una vez al día |
@@ -156,6 +156,8 @@ Las 20 entidades del encargo, en Postgres:
 ### 4.6 Interfaz
 
 React compilado antes de publicar, en lugar de en el navegador: carga más ligera y una política de seguridad de contenido sin `unsafe-eval` ni `unsafe-inline` en scripts. Navegación lateral: Command Center, Oportunidades, CRM relacional, Acciones pendientes, Mis pipelines, Motor y gobernanza. Selector de pipeline siempre visible y ficha lateral. Paleta petróleo, teal, blanco y gris neutro.
+
+**Prototipo pendiente de revisar**: el sitio exige iniciar sesión en ChatGPT. La dirección visual de este apartado sale solo del encargo escrito; hacen falta los archivos fuente o capturas antes de diseñar pantallas.
 
 **Contact Workspace**: persona verificada → nota generada → edición → copiar y abrir perfil → «Enviada» → respuesta → siguiente mensaje y recordatorio. LinkedIn se abre como enlace; no hay scraping, bots ni envíos automáticos. La futura integración queda tras una interfaz de canal con un único canal activo, el manual. Un rechazo detiene los seguimientos y registra la exclusión.
 
