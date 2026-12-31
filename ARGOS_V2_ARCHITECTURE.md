@@ -1,7 +1,7 @@
 # Argos 2.0 — Auditoría, arquitectura y plan
 
-Estado: **propuesta pendiente de validar**. No hay código de Argos 2.0 en esta rama todavía.
-Rama: `feature/argos-v2`. Argos original no se ha modificado.
+Estado: **arquitectura aprobada; fase 1 desarrollada y probada en local**, pendiente de validar en staging (apartado 8).
+Rama: `feature/argos-v2`. De Argos original solo cambia una línea de delegación en `api/argos.js`.
 
 ## 1. Resumen
 
@@ -210,7 +210,9 @@ En la fase 5, el sistema mostrará «muestra insuficiente» en lugar de patrones
 
 Variables nuevas (sin valores): `DATABASE_URL`, `ARGOS2_USERS`. `OPENAI_API_KEY`, `TELOS_SESSION_SECRET`, `TELOS_ADVISOR_USERS` y `CRON_SECRET` deben existir también en *Preview*.
 
-## 7. Decisiones por validar
+## 7. Decisiones
+
+Aprobadas: 1, 4 y 6. Pendientes: 2, 3 y 5.
 
 | # | Decisión | Recomendación |
 |---|---|---|
@@ -220,6 +222,50 @@ Variables nuevas (sin valores): `DATABASE_URL`, `ARGOS2_USERS`. `OPENAI_API_KEY`
 | 4 | Entrada en `api/argos.js` | Aceptar una línea de delegación mientras se siga en Hobby |
 | 5 | Fallos de v1 | Corregirlos en una rama aparte, sin mezclarlos con v2 |
 | 6 | Bajas de contacto | Comprobación común a todos los pipelines |
+
+## 8. Fase 1: qué hay y cómo se instala
+
+### Qué funciona
+
+| Parte | Archivos |
+|---|---|
+| Reglas de negocio (scoring, misión, siguiente acción) | `argos2/core.js` |
+| API, servicios, IA, migraciones, importación desde v1 | `api/_lib/argos2/` |
+| Interfaz | `argos2/app.jsx` → `argos2/app.js` (compilado), `argos2/styles.css`, `argos-v2.html` |
+
+Pipelines sin límite de número, asistente de tres pasos con y sin IA, misiones versionadas con aprobación, exportar e importar configuraciones, Command Center, bajas de contacto, registro de actividad e importación reversible desde v1.
+
+**Todavía no**: el motor de investigación (fase 2); editar relaciones, notas y mensajes (fase 3); ejecución programada (fase 4); aprendizaje (fase 5). La interfaz lo indica en cada pantalla. Las tablas y las reglas de scoring ya existen, pero aún no las alimenta nada.
+
+### Instalación en staging
+
+1. Vercel → *Storage* → *Create Database* → *Neon*. Conectarla al proyecto **solo para Preview**; producción tendrá la suya. Crea `DATABASE_URL`.
+2. *Settings → Environment Variables*, entorno *Preview*: `ARGOS2_USERS` (email con acceso, el mismo del Advisor), y comprobar que existen `TELOS_SESSION_SECRET`, `TELOS_ADVISOR_USERS`, `OPENAI_API_KEY` y, para importar de v1, las variables `KV_*`.
+3. Volver a desplegar la rama y abrir `/argos-v2` en la URL del Preview.
+4. Entrar y pulsar **Preparar base de datos**.
+5. **Importar configuración** con el archivo de los pipelines iniciales, que se entrega aparte porque el repositorio es público.
+
+### Desarrollo y pruebas
+
+```bash
+npm run build:argos2
+```
+
+```bash
+DATABASE_URL=postgres://localhost/argos_test npm run test:argos2
+```
+
+```bash
+DATABASE_URL=postgres://localhost/argos_test npm run test:argos2:e2e
+```
+
+Las dos últimas **borran** la base indicada y solo aceptan una local cuyo nombre contenga `test`. En ellas la IA y KV son simulados. Sin `DATABASE_URL`, las pruebas de integración se omiten.
+
+### Deshacer
+
+- **Aplicación**: promover el despliegue anterior en Vercel. Las tablas viven en el esquema `argos2` y nada más las usa.
+- **Importación desde v1**: *Deshacer importación* en el pipeline. KV nunca se modifica.
+- **Base de datos**: `node scripts/argos2-db.js revertir --confirmar` elimina las tablas y sus datos; antes, crear una rama de Neon como copia.
 
 ## Fuentes
 

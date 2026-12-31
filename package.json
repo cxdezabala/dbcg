@@ -7,6 +7,7 @@
     "test:telos": "node --test telos/test/*.test.mjs",
     "test:argos": "node --test argos/test/*.test.mjs",
     "test:argos2": "node --test argos2/test/*.test.mjs",
+    "test:argos2:e2e": "node argos2/test/e2e.js",
     "build:argos2": "node scripts/argos2-build.js",
     "argos:dirce": "node argos/scripts/update-dirce.mjs"
   },
