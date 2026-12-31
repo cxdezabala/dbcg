@@ -1,0 +1,210 @@
+# Argos 2.0 — Auditoría, arquitectura y plan
+
+Estado: **propuesta pendiente de validar**. No hay código de Argos 2.0 en esta rama todavía.
+Rama: `feature/argos-v2`. Argos original no se ha modificado.
+
+## 1. Resumen
+
+- Argos v1 es una página React sin compilación (`argos.html`), una función de Vercel (`api/argos.js`) y Vercel KV. Funciona y sus 30 pruebas pasan.
+- Su límite es de diseño: la unidad de trabajo es la **empresa filtrada por tamaño**, no la oportunidad. Además, todo el trabajo de IA ocurre dentro de una función de 300 s que se ejecuta una vez al día.
+- Propuesta: conservar hosting, autenticación y proveedor de IA; sustituir motor, scoring, persistencia e interfaz.
+- Tres piezas nuevas: **Postgres** (el aislamiento entre pipelines lo garantiza la base de datos), **cola de trabajos persistente** y **ejecución de OpenAI en segundo plano** (nada depende de una función larga ni del navegador).
+
+## 2. Auditoría
+
+### 2.1 Plataforma actual
+
+| Aspecto | Situación comprobada |
+|---|---|
+| Aplicación | Sitio estático sin framework ni compilación. React 18 y Babel servidos desde `vendor/`; el JSX se compila en el navegador (Babel: 2,8 MB) |
+| Servidor | 12 funciones Node en `api/`; código compartido en `api/_lib/` |
+| Datos | Vercel KV (`@vercel/kv`), un documento JSON por empresa y varios documentos globales |
+| Dependencias | Solo `@vercel/kv` y `openai` |
+| Autenticación | Cookie firmada HMAC (`telos_session`: HttpOnly, Secure, SameSite=Strict, 8 h), usuarios en variable de entorno, scrypt, límite de intentos |
+| IA | OpenAI Responses API con búsqueda web y salida estructurada |
+| Tareas programadas | 3 crons diarios en `vercel.json`; el de Argos, de lunes a viernes a las 8:30 UTC |
+| Despliegue | Vercel conectado a GitHub: `main` es producción, cada rama genera un Preview |
+| Integración continua | No hay |
+
+Variables de entorno que usa Argos v1: `OPENAI_API_KEY`, `ARGOS_OPENAI_MODEL`, `KV_*`, `CRON_SECRET`, `TELOS_SESSION_SECRET`, `TELOS_ADVISOR_USERS`, `RESEND_API_KEY`, `ARGOS_FROM`, `ARGOS_REPLY_TO`, `ARGOS_UNSUBSCRIBE_MAILTO`, `HUNTER_API_KEY`, `APOLLO_API_KEY`. Desde el repositorio no se puede comprobar cuáles están configuradas.
+
+### 2.2 Por qué el motor actual rinde poco
+
+1. **Filtra antes de entender.** Exige 20-49 empleados y 7,5-20 M€ antes de investigar. Una empresa sin cifras publicadas no entra aunque tenga una necesidad evidente.
+2. **Recorre territorio, no necesidades.** El plan son 52 provincias y después provincia × sector. El descubrimiento en la web viene desactivado.
+3. **Todo es síncrono.** Cada investigación ocupa 1-3 min de una función de 300 s; el cron completa una o dos al día. Para ir más rápido hay que dejar la pestaña abierta.
+4. **Sin reanudación.** Si la función se corta, se pierde el trabajo ya pagado. Un error aparta a la empresa siete días.
+5. **Sin control de coste real.** Hay un tope de investigaciones al día, pero no se registran tokens ni búsquedas.
+6. **El scoring premia tamaño y visibilidad.** 60 de 100 puntos dependen de empleados y ventas; los otros 40, de información pública, sobre todo de sucesión.
+7. **La fuente la declara el modelo.** Se guardan las URL citadas, pero no se comprueba que el buscador las consultara.
+
+### 2.3 Fallos de fiabilidad reproducidos
+
+| Fallo | Causa | Efecto |
+|---|---|---|
+| «undefined empresas revisadas, undefined eventos nuevos» en *Actividad reciente* | `RunsCard` (`argos.html`) no contempla las pasadas de tipo `investigacion` y las trata como vigilancia | Es el `undefined` visible, y afecta a la actividad más frecuente |
+| Un fallo momentáneo de KV borra historial | `argos-store.js` devuelve un valor vacío si falla la lectura, y después se guarda encima | En la prueba, 300 entradas de registro quedaron en 1. El estado del motor sigue el mismo patrón |
+| Entradas perdidas al escribir a la vez | Se lee, modifica y guarda el documento completo sin bloqueo | De 3 escrituras simultáneas se conservó 1 |
+| Un navegador desactualizado retrocede etapas | `mergeCompany` acepta el pipeline del navegador sin comparar fechas | «Reunión» volvió a «Identificada» |
+
+En v2 los cuatro desaparecen por diseño: transacciones, registro solo de inserción, errores explícitos y servidor como única fuente de verdad. Corregirlos en v1 requiere permiso, porque implica modificar Argos original (decisión 5).
+
+### 2.4 Qué se reutiliza
+
+| Componente | Decisión |
+|---|---|
+| Sesión (`session.js`, `telos-auth.js`, `telos-session.js`) | **Reutilizar**, añadiendo una lista propia de usuarios autorizados: hoy cualquier usuario del Advisor entra en Argos |
+| Selección automática de modelo, normalización de nombres y CIF, importador `.xlsx`/`.csv` | **Reutilizar** |
+| Llamadas a OpenAI (`argos-ai.js`) | **Refactorizar** en un adaptador de proveedor, prompts versionados y ejecución en segundo plano |
+| Hunter / Apollo | **Refactorizar** como fuentes opcionales, desactivadas si no hay clave |
+| Resend y envío automático de secuencias | **No migrar**. v2 no envía nada: prepara y registra |
+| Motor, plan territorial, scoring, KV como base principal, interfaz, `localStorage` | **Sustituir** |
+
+## 3. Límites de la plataforma
+
+| Límite | Dato | Origen |
+|---|---|---|
+| Funciones | El proyecto tiene 12. Un despliegue de prueba con 13 **falló** | Prueba en Preview; coincide con el tope de Hobby que ya documenta el código. No he podido leer el registro de Vercel |
+| Duración | 300 s como máximo en Hobby | Documentación de Vercel |
+| Cron clásico | Una vez al día en Hobby, solo en producción | Documentación de Vercel |
+| Vercel Schedules (sucesor) | Cada 15 min en Hobby, con zona horaria y también en Preview | Documentación de Vercel. **Por comprobar en staging**: otra página aún indica una vez al día |
+| Uso comercial | Hobby se limita a uso personal o no comercial | Fuentes secundarias que citan los términos; conviene confirmarlo con Vercel |
+| Neon Postgres gratuito | 1 GB, 100 CU-h al mes, restauración a 6 h, 10 ramas | Documentación de Neon |
+| Búsqueda web de OpenAI | 10 $ por cada 1.000 llamadas, más tokens | Página de precios de OpenAI |
+
+Consecuencia: el diseño funciona en Hobby con precisión de unos 15 minutos y no cambia si se pasa a Pro.
+
+## 4. Arquitectura propuesta
+
+```
+ Navegador  /argos-v2 ──► /api/argos-v2 ──► sesión + usuario autorizado
+                                              │
+                                              ▼
+ Vercel Schedules ──► tick ──────────► servicios (siempre con pipeline_id)
+ (cada 15 min)                                │
+                                 ┌────────────┴───────────┐
+                                 ▼                        ▼
+                        Postgres (Neon)          Adaptador de IA ──► OpenAI
+                        datos + cola             lanza en segundo plano
+                                                 y recoge en otro tick
+```
+
+### 4.1 Entrada sin función nueva
+
+`/api/argos-v2` se redirige en `vercel.json` a `api/argos.js`, que delega en `api/_lib/argos2/` cuando recibe la marca de v2. Es **una línea añadida** al principio de ese archivo, con carga diferida: un fallo en v2 no puede afectar a v1. Con Vercel Pro podría ser una función propia y no se tocaría nada de v1 (decisión 4).
+
+### 4.2 Motor
+
+| Función | Entrada | Resultado |
+|---|---|---|
+| Discovery | Un ángulo de búsqueda de la misión | Organizaciones con una señal y su fuente; nunca un listado sin motivo |
+| Research + Opportunity Intelligence | Una organización | Hechos, requisitos, hipótesis, «por qué ahora», solución y dudas |
+| Stakeholders | Solo si supera el umbral | Personas con rol, fuente, fecha y confianza |
+| Monitoring | Cuentas con relación activa | Señales nuevas y acción recomendada |
+
+**Cola** (`research_jobs`). Estados: `pendiente → lanzado → recogido → hecho`, o `reintento`, `fallido`, `cancelado`.
+
+- Cada tick recoge los resultados terminados en OpenAI y lanza los siguientes, con concurrencia limitada. Ninguna función espera a la IA.
+- Clave de idempotencia por ejecución, tipo y objetivo; un índice único impide duplicados.
+- Reserva con `FOR UPDATE SKIP LOCKED`: dos ticks simultáneos no toman el mismo trabajo.
+- Tres intentos con espera creciente. Errores de clave o saldo detienen la ejecución y se muestran.
+- El presupuesto se reserva antes de lanzar y se ajusta con el consumo real devuelto por OpenAI.
+- Una ejecución solo aparece como **completada** si terminaron todos sus trabajos; si no, *parcial* o *fallida*, con el motivo.
+
+**Veracidad.** La URL de cada dato se compara con las que el buscador consultó realmente. Si no coincide, el dato no puede figurar como verificado. Los tres niveles —verificado, estimación, hipótesis— se guardan y se muestran siempre. Una persona solo es «stakeholder verificado» si nombre, cargo y organización constan en una fuente consultada.
+
+**Contenido hostil en webs.** El modelo que lee páginas no tiene herramientas que actúen sobre Argos. Su salida se valida contra un esquema, se escribe como dato y nunca como instrucción o HTML, y las URL se limitan a http(s).
+
+**Proveedor intercambiable.** El motor solo conoce `lanzar()`, `recoger()` y `cancelar()`. OpenAI es la primera implementación.
+
+### 4.3 Scoring
+
+Tres resultados separados:
+
+- **Elegibilidad**: cada requisito se cumple, no se cumple o está por confirmar. Un dato secundario ausente no bloquea.
+- **Opportunity Score**: seis dimensiones de 0 a 5 con motivo y evidencias, ponderadas según la misión (25/25/20/15/10/5 por defecto).
+- **Confidence Score**: proporción de datos contrastados, diversidad de fuentes y requisitos resueltos.
+
+Reglas contra la falsa precisión: resultados en múltiplos de 5; lo desconocido se excluye y se avisa; necesidad y momento sin prueba contrastada no pasan de 2 sobre 5; a partir de tres sitios distintos, publicar más no suma. Accesibilidad y fiabilidad las calcula el servidor, no la IA.
+
+### 4.4 Modelo de datos
+
+Las 20 entidades del encargo, en Postgres:
+
+| Grupo | Tablas |
+|---|---|
+| Configuración | `pipelines`, `pipeline_missions`, `pipeline_mission_versions` (inmutables) |
+| Motor | `research_runs`, `research_jobs`, `usage_metrics` |
+| Mercado | `accounts`, `account_research`, `evidence_sources` |
+| Oportunidad | `opportunities`, `opportunity_scores`, `opportunity_signals`, `stakeholders`, `stakeholder_sources`, `feedback` |
+| Relación | `relationship_interactions`, `commercial_tasks`, `message_drafts`, `contact_exclusions` |
+| Gobierno | `learning_recommendations`, `audit_logs` |
+
+**Aislamiento.** Toda tabla comercial lleva `pipeline_id`, y las claves foráneas son compuestas: `(pipeline_id, account_id) → accounts(pipeline_id, id)`. La base de datos rechaza que un stakeholder de un pipeline apunte a una cuenta de otro, aunque el código tenga un error. La deduplicación usa índices únicos por pipeline. La misma empresa puede existir en dos pipelines como registros sin relación.
+
+**Excepción propuesta: bajas de contacto.** Si una persona pide no ser contactada, bloquear solo un pipeline permitiría escribirle desde otro. Propongo una comprobación común que responda únicamente «no contactar», sin revelar el pipeline de origen. Conviene validarlo jurídicamente si Citizens / CICA Life implica otro responsable del tratamiento.
+
+### 4.5 Migración desde v1
+
+1. Copia completa de `argos:*` a un archivo de respaldo antes de empezar.
+2. Lectura **solo de lectura** de KV; v1 conserva sus datos intactos.
+3. Las empresas entran como **cuentas** del pipeline DBCG, no como oportunidades, para no llenar el Command Center de empresas antiguas. Solo se crea una oportunidad si había relación comercial activa.
+4. Las investigaciones de menos de 180 días se reutilizan como punto de partida, marcadas «heredado de v1» y sin darse por contrastadas.
+5. Las exclusiones de contacto se migran siempre.
+6. Cada fila lleva el identificador del lote: revertir es borrar ese lote.
+
+### 4.6 Interfaz
+
+React compilado antes de publicar, en lugar de en el navegador: carga más ligera y una política de seguridad de contenido sin `unsafe-eval` ni `unsafe-inline` en scripts. Navegación lateral: Command Center, Oportunidades, CRM relacional, Acciones pendientes, Mis pipelines, Motor y gobernanza. Selector de pipeline siempre visible y ficha lateral. Paleta petróleo, teal, blanco y gris neutro.
+
+**Contact Workspace**: persona verificada → nota generada → edición → copiar y abrir perfil → «Enviada» → respuesta → siguiente mensaje y recordatorio. LinkedIn se abre como enlace; no hay scraping, bots ni envíos automáticos. La futura integración queda tras una interfaz de canal con un único canal activo, el manual. Un rechazo detiene los seguimientos y registra la exclusión.
+
+### 4.7 Seguridad y datos personales
+
+- Sesión existente más lista de usuarios autorizados de Argos (`ARGOS2_USERS`); si falta, no entra nadie.
+- La tarea programada exige secreto siempre y se bloquea si no está configurado.
+- Validación de entradas por esquema, consultas parametrizadas y comprobación de origen en escrituras.
+- A OpenAI solo se envía la misión y datos profesionales públicos. Notas y conversaciones, solo al pedir un mensaje de esa relación.
+- Conservación propuesta: contactos sin relación, 12 meses; borrado a petición con registro de exclusión.
+- Copias: restauración puntual de Neon más exportación semanal, porque el plan gratuito solo guarda 6 horas.
+
+## 5. Plan por fases
+
+Cada fase termina con pruebas, Preview y validación. Los commits son pequeños y las migraciones llevan su reversión.
+
+| Fase | Entrega | Se acepta cuando |
+|---|---|---|
+| 1 Fundamentos | Base de datos, acceso, pipelines (A y B propuestos, C en borrador), asistente, Command Center, migración | Se crea y edita un pipeline; las pruebas de cruce entre pipelines fallan en la base de datos; sin sesión, 401 |
+| 2 Motor | Cola, discovery, research, scoring, stakeholders, ficha, costes | Una ejecución real en staging encuentra oportunidades con fuentes que se abren; un fallo forzado se muestra como fallo |
+| 3 Relaciones | CRM, historial, Contact Workspace, mensajes, siguiente acción, tareas | Una oportunidad recorre todas las etapas; notas y tareas persisten entre dispositivos |
+| 4 Automatización | Programación por pipeline, vigilancia, Weekly Brief, alertas, reanudación | Una ejecución programada termina con el navegador cerrado |
+| 5 Aprendizaje | Feedback, patrones, propuestas con aprobación, KPIs | Ninguna propuesta cambia una misión sin aprobación |
+
+En la fase 5, el sistema mostrará «muestra insuficiente» en lugar de patrones hasta tener datos. El «tiempo ahorrado» será una estimación rotulada, basada en minutos por tarea que se podrán ajustar.
+
+**Pruebas.** Unitarias (`node --test`) para reglas y cola; integración sobre Postgres real; navegador con Playwright; y las pruebas de v1 en cada fase. Las pruebas con IA simulada se identificarán como tales: solo una ejecución con clave real valida el motor.
+
+## 6. Despliegue y rollback
+
+- **Staging**: Preview de `feature/argos-v2` con base de datos propia, separada de producción.
+- **Producción**: pull request, aprobación expresa, migraciones y fusión. Ruta `/argos-v2`.
+- **Rollback**: promover el despliegue anterior en Vercel. v1 no depende de nada de v2, y las tablas de v2 pueden quedarse sin efecto.
+
+Variables nuevas (sin valores): `DATABASE_URL`, `ARGOS2_USERS`. `OPENAI_API_KEY`, `TELOS_SESSION_SECRET`, `TELOS_ADVISOR_USERS` y `CRON_SECRET` deben existir también en *Preview*.
+
+## 7. Decisiones por validar
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| 1 | Base de datos | Neon Postgres desde el Marketplace de Vercel. KV no puede garantizar integridad, índices ni aislamiento |
+| 2 | Plan de Vercel | Pro, por tratarse de uso empresarial. Para desarrollar y validar en staging basta el actual |
+| 3 | Visibilidad del repositorio | Privado antes de añadir la configuración de los pipelines |
+| 4 | Entrada en `api/argos.js` | Aceptar una línea de delegación mientras se siga en Hobby |
+| 5 | Fallos de v1 | Corregirlos en una rama aparte, sin mezclarlos con v2 |
+| 6 | Bajas de contacto | Comprobación común a todos los pipelines |
+
+## Fuentes
+
+- Vercel: [cron](https://vercel.com/docs/cron-jobs/usage-and-pricing) · [Schedules](https://vercel.com/docs/schedules/configuration) · [migración de cron a Schedules](https://vercel.com/changelog/vercel-cron-jobs-will-migrate-to-schedules) · [duración de funciones](https://vercel.com/docs/functions/configuring-functions/duration)
+- OpenAI: [segundo plano](https://developers.openai.com/api/docs/guides/background) · [precios](https://platform.openai.com/docs/pricing/)
+- Neon: [planes](https://neon.com/docs/introduction/plans)
