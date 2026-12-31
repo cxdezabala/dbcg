@@ -1,2 +1,4 @@
 # Documentación interna de Argos 2.0: no debe servirse en la web.
 ARGOS_V2_ARCHITECTURE.md
+argos2/app.jsx
+argos2/test

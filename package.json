@@ -6,10 +6,13 @@
   "scripts": {
     "test:telos": "node --test telos/test/*.test.mjs",
     "test:argos": "node --test argos/test/*.test.mjs",
+    "test:argos2": "node --test argos2/test/*.test.mjs",
+    "build:argos2": "node scripts/argos2-build.js",
     "argos:dirce": "node argos/scripts/update-dirce.mjs"
   },
   "dependencies": {
     "@vercel/kv": "^2.0.0",
-    "openai": "^7.82.1"
+    "openai": "^7.82.1",
+    "pg": "^8.23.1"
   }
 }

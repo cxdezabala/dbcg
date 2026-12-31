@@ -15,7 +15,9 @@
     { "source": "/politica-privacidad", "destination": "/politica-privacidad.html" },
     { "source": "/telos", "destination": "/telos.html" },
     { "source": "/telos/advisor", "destination": "/telos-advisor.html" },
-    { "source": "/argos", "destination": "/argos.html" }
+    { "source": "/argos", "destination": "/argos.html" },
+    { "source": "/argos-v2", "destination": "/argos-v2.html" },
+    { "source": "/api/argos-v2", "destination": "/api/argos?v=2" }
   ],
   "redirects": [
     {
@@ -110,6 +112,20 @@
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
         { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'" }
+      ]
+    },
+    {
+      "source": "/argos-v2",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'" }
+      ]
+    },
+    {
+      "source": "/argos-v2.html",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'" }
       ]
     }
   ]

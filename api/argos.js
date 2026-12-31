@@ -205,6 +205,7 @@ async function handlePost(req, res) {
 }
 
 module.exports = async function handler(req, res) {
+  if (req.query && req.query.v === '2') return require('./_lib/argos2/handler')(req, res); // Argos 2.0 (ver ARGOS_V2_ARCHITECTURE.md §4.1)
   res.setHeader('Cache-Control', 'no-store');
   const action = (req.query && req.query.action) || '';
   if (req.method === 'GET' && action === 'tick') return tick(req, res);
