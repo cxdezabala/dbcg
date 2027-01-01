@@ -1,7 +1,8 @@
 // API de Argos 2.0. Llega aquí desde api/argos.js (?v=2) a través de /api/argos-v2.
 //   GET  ?action=status|home|pipeline|version|opportunities|opportunity|runs|tasks|accounts|audit|exclusions|export|v1-preview|v1-backup
 //   POST { action, ... }  ver ACTIONS
-// Todo exige sesión del Advisor Y figurar en ARGOS2_USERS. Sin esa lista no entra nadie.
+// Todo exige sesión del Advisor, con las mismas credenciales que el Argos original.
+// ARGOS2_USERS es opcional: si se define, solo entran los emails de esa lista.
 const { getSession } = require('../session');
 const db = require('./db');
 const ai = require('./ai');
@@ -39,9 +40,9 @@ module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const query = req.query || {}, send = (c, b) => res.status(c).json(b);
   try {
-    const s = session(req), users = allowed(), ok = !!(s && users.has(String(s.email).toLowerCase()));
+    const s = session(req), users = allowed(), ok = !!(s && s.email && (!users.size || users.has(String(s.email).toLowerCase())));
     if (req.method === 'GET' && query.action === 'status') {
-      if (!ok) return send(200, { authed: false, forbidden: !!s, sinUsuarios: !!s && !users.size });
+      if (!ok) return send(200, { authed: false, forbidden: !!s });
       const base = db.configured();
       return send(200, { authed: true, email: s.email, ia: ai.configured(), base, pendientes: base ? await db.pending() : [], v1: !!process.env.KV_REST_API_URL });
     }

@@ -353,7 +353,7 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       }
     }, "Argos 2.0"), status.forbidden ? React.createElement(React.Fragment, null, React.createElement("p", {
       className: "muted"
-    }, status.sinUsuarios ? 'Nadie tiene acceso todavía. Añade tu email a la variable ARGOS2_USERS en Vercel y vuelve a desplegar.' : 'Tu usuario del Advisor no tiene acceso a Argos 2.0.'), React.createElement(Btn, {
+    }, "Tu usuario del Advisor no tiene acceso a Argos 2.0."), React.createElement(Btn, {
       onClick: out
     }, "Entrar con otro usuario")) : React.createElement("form", {
       onSubmit: submit

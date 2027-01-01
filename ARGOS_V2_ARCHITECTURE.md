@@ -179,7 +179,7 @@ El contenido de ejemplo del prototipo para el pipeline C (clientes, decisores y 
 
 ### 4.7 Seguridad y datos personales
 
-- Sesión existente más lista de usuarios autorizados de Argos (`ARGOS2_USERS`); si falta, no entra nadie.
+- Mismas credenciales que el Argos original (usuarios del Advisor). Con la variable opcional `ARGOS2_USERS` se limita a una lista de emails.
 - La tarea programada exige secreto siempre y se bloquea si no está configurado.
 - Validación de entradas por esquema, consultas parametrizadas y comprobación de origen en escrituras.
 - A OpenAI solo se envía la misión y datos profesionales públicos. Notas y conversaciones, solo al pedir un mensaje de esa relación.
@@ -208,7 +208,7 @@ En la fase 5, el sistema mostrará «muestra insuficiente» en lugar de patrones
 - **Producción**: pull request, aprobación expresa, migraciones y fusión. Ruta `/argos-v2`.
 - **Rollback**: promover el despliegue anterior en Vercel. v1 no depende de nada de v2, y las tablas de v2 pueden quedarse sin efecto.
 
-Variables nuevas (sin valores): `DATABASE_URL`, `ARGOS2_USERS`. `OPENAI_API_KEY`, `TELOS_SESSION_SECRET`, `TELOS_ADVISOR_USERS` y `CRON_SECRET` deben existir también en *Preview*.
+Variable nueva (sin valor): `DATABASE_URL`; opcional, `ARGOS2_USERS`. `OPENAI_API_KEY`, `TELOS_SESSION_SECRET`, `TELOS_ADVISOR_USERS` y `CRON_SECRET` deben existir también en *Preview*.
 
 ## 7. Decisiones
 
@@ -240,7 +240,7 @@ Pipelines sin límite de número, asistente de tres pasos con y sin IA, misiones
 ### Instalación en staging
 
 1. Vercel → *Storage* → *Create Database* → *Neon*. Conectarla al proyecto **solo para Preview**; producción tendrá la suya. Crea `DATABASE_URL`.
-2. *Settings → Environment Variables*, entorno *Preview*: `ARGOS2_USERS` (email con acceso, el mismo del Advisor), y comprobar que existen `TELOS_SESSION_SECRET`, `TELOS_ADVISOR_USERS`, `OPENAI_API_KEY` y, para importar de v1, las variables `KV_*`.
+2. *Settings → Environment Variables*, entorno *Preview*: comprobar que existen `TELOS_SESSION_SECRET`, `TELOS_ADVISOR_USERS`, `OPENAI_API_KEY` y, para importar de v1, las variables `KV_*`.
 3. Volver a desplegar la rama y abrir `/argos-v2` en la URL del Preview.
 4. Entrar y pulsar **Preparar base de datos**.
 5. **Importar configuración** con el archivo de los pipelines iniciales, que se entrega aparte porque el repositorio es público.

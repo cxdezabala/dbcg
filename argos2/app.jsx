@@ -59,7 +59,7 @@ function Login({ status, reload }) {
   const submit = async e => { e.preventDefault(); if (busy) return; setErr(''); setBusy(true); try { await request('/api/telos-session', { email, password }); await reload(); } catch (x) { setErr(x.message); } setBusy(false); };
   const out = async () => { await fetch('/api/telos-session', { method: 'DELETE' }); await reload(); };
   return <div className="gate"><div className="card"><Mark /><h1 style={{ marginTop: 14 }}>Argos 2.0</h1>{status.forbidden ? <>
-    <p className="muted">{status.sinUsuarios ? 'Nadie tiene acceso todavía. Añade tu email a la variable ARGOS2_USERS en Vercel y vuelve a desplegar.' : 'Tu usuario del Advisor no tiene acceso a Argos 2.0.'}</p><Btn onClick={out}>Entrar con otro usuario</Btn></> :
+    <p className="muted">Tu usuario del Advisor no tiene acceso a Argos 2.0.</p><Btn onClick={out}>Entrar con otro usuario</Btn></> :
     <form onSubmit={submit}><p className="muted" style={{ marginBottom: 20 }}>Espacio privado. Entra con tu usuario de DBCG Advisor.</p>
       <Field label="Email" type="email" autoComplete="username" required value={email} onChange={setEmail} /><Field label="Contraseña" type="password" autoComplete="current-password" required value={password} onChange={setPw} />
       {err && <div className="note bad" role="alert">{err}</div>}<button className="btn p" style={{ width: '100%' }} disabled={busy}>{busy && <span className="spin" />}Entrar</button></form>}</div></div>;
