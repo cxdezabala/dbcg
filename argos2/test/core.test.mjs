@@ -55,3 +55,12 @@ test('los mensajes con asuntos delicados o huecos se avisan', () => {
   assert.ok(C.reviewMessage('invitacion', 'Hola [nombre], he visto la sucesión de su empresa').length === 2);
   assert.deepEqual(C.reviewMessage('invitacion', 'Hola Ana, he leído sobre la nueva planta. Un saludo.'), []);
 });
+test('los avisos reconocen palabras con tilde', () => {
+  for (const t of ['tras su jubilación', 'la sucesión', 'por insolvencia', 'sus deudas']) assert.equal(C.reviewMessage('valor', t).length, 1, t);
+  for (const t of ['somos líder del sector', 'una revolución']) assert.equal(C.reviewMessage('valor', t).length, 1, t);
+  for (const t of ['una propuesta de calidad', 'la novedad de noviembre', 'Hola Ana, ¿conectamos?']) assert.equal(C.reviewMessage('valor', t).length, 0, t);
+});
+test('un hecho registrado nunca hace retroceder la etapa', () => {
+  const order = C.STAGE_IDS.slice(0, 9);
+  for (const s of order) for (const e of ['enviado', 'conexion', 'respuesta']) assert.ok(order.indexOf(C.stageAfter(s, e)) >= order.indexOf(s), s + e);
+});

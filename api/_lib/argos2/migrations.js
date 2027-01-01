@@ -170,4 +170,19 @@ drop index research_jobs_run;
 alter table research_jobs drop column launched_at, drop column searches, drop column tokens;
 drop index research_runs_one;
 `
+}, {
+  id: '003_relaciones',
+  up: `
+-- Baja de una persona aunque no conste su email ni su perfil.
+alter table stakeholders add column do_not_contact boolean not null default false;
+alter table message_drafts add column instructions text not null default '';
+create index drafts_opp on message_drafts (pipeline_id, opportunity_id, updated_at desc);
+create index tasks_open on commercial_tasks (pipeline_id, due_on) where done_at is null;
+`,
+  down: `
+drop index tasks_open;
+drop index drafts_opp;
+alter table message_drafts drop column instructions;
+alter table stakeholders drop column do_not_contact;
+`
 }];

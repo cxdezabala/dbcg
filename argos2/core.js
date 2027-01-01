@@ -235,7 +235,7 @@
     const A = (accion, motivo, urgencia, mensaje) => ({ accion, motivo, urgencia, mensaje: mensaje || null });
     if (CLOSED.includes(o.etapa)) return null;
     const venc = (o.tareas || []).filter(t => !t.hecha && t.fecha && new Date(t.fecha + 'T00:00:00').getTime() <= now).sort((a, b) => a.fecha < b.fecha ? -1 : 1)[0];
-    if (venc) return A(venc.texto, 'Tarea programada para el ' + venc.fecha.split('-').reverse().join('/'), 3);
+    if (venc) return { ...A(venc.texto, 'Tarea programada para el ' + venc.fecha.split('-').reverse().join('/'), 3), tareaId: venc.id };
     if (o.seguimiento && new Date(o.seguimiento + 'T00:00:00').getTime() <= now) return A('Hacer el seguimiento previsto', 'Lo fijaste para el ' + o.seguimiento.split('-').reverse().join('/'), 3, 'seguimiento');
     if (o.seguimiento && ACTIVE_RELATION.includes(o.etapa)) return null;
     const ult = daysSince(o.ultimaInteraccion, now);
@@ -263,8 +263,17 @@
     invitacion: { label: 'Invitación de LinkedIn', max: 200 }, post_conexion: { label: 'Tras conectar', max: 600 }, seguimiento: { label: 'Seguimiento', max: 600 },
     reunion: { label: 'Solicitud de reunión', max: 700 }, introduccion: { label: 'Petición de introducción', max: 700 }, reactivacion: { label: 'Reactivar relación', max: 600 }, valor: { label: 'Aportar contenido de valor', max: 700 }
   };
-  const DELICATE = /\b(edad|jubila\w*|sucesi[oó]n|sucesor\w*|relevo generacional|herencia|heredero\w*|deudas?|endeudamiento|p[eé]rdidas|insolven\w*|concurso de acreedores|dificultades (?:financieras|econ[oó]micas)|despidos?|retire(?:ment|d)?|succession|heirs?|insolven\w*|financial (?:difficult|trouble)\w*|layoffs?)(?![\p{L}])/iu;
-  const SPAMMY = /\b(oferta exclusiva|sin compromiso|l[ií]deres? del sector|soluciones? innovadoras?|revolucion\w*|incre[ií]ble|no pierda|game.?chang\w*|cutting.?edge|limited time)\b/iu;
+  const CHANNELS = { linkedin: 'LinkedIn', email: 'Email', llamada: 'Llamada', reunion: 'Reunión', nota: 'Nota' };
+  const LANGUAGES = { es: 'Español', en: 'Inglés', pt: 'Portugués', fr: 'Francés', it: 'Italiano', de: 'Alemán', ca: 'Catalán' };
+  // Etapa a la que lleva un hecho ya ocurrido. Nunca retrocede ni salta a reunión o propuesta.
+  function stageAfter(stage, event) {
+    if (event === 'enviado') return ENGINE_STAGES.includes(stage) || stage === 'nurturing' ? 'aproximacion' : stage;
+    if (event === 'conexion') return ENGINE_STAGES.concat('aproximacion', 'nurturing').includes(stage) ? 'contacto' : stage;
+    if (event === 'respuesta') return ENGINE_STAGES.concat('aproximacion', 'contacto', 'nurturing').includes(stage) ? 'conversacion' : stage;
+    return stage;
+  }
+  const DELICATE = /\b(edad|jubila\p{L}*|sucesi[oó]n|sucesor\p{L}*|relevo generacional|herencia|heredero\p{L}*|deudas?|endeudamiento|p[eé]rdidas|insolven\p{L}*|concurso de acreedores|dificultades (?:financieras|econ[oó]micas)|despidos?|retire(?:ment|d)?|succession|heirs?|insolven\p{L}*|financial (?:difficult|trouble)\p{L}*|layoffs?)(?![\p{L}])/iu;
+  const SPAMMY = /\b(oferta exclusiva|sin compromiso|l[ií]der(?:es)? del sector|soluciones? innovadoras?|revoluci[oó]n\p{L}*|incre[ií]ble|no pierda|game.?chang\p{L}*|cutting.?edge|limited time)(?![\p{L}])/iu;
   function reviewMessage(tipo, texto) {
     const max = (MESSAGE_TYPES[tipo] || {}).max || 700, out = [], d = DELICATE.exec(texto || ''), s = SPAMMY.exec(texto || '');
     if ((texto || '').length > max) out.push(`Supera ${max} caracteres (${texto.length})`);
@@ -321,7 +330,7 @@
   const cleanBrief = b => Object.fromEntries(Object.keys(EMPTY_BRIEF).map(k => [k, k === 'oportunidadesPorCiclo' ? num((b || {})[k], 5, 1, 20) : k === 'frecuencia' ? (FREQUENCIES[(b || {})[k]] ? b[k] : 'semanal') : txt((b || {})[k], k === 'documentacion' ? 12000 : 3000)]));
 
   return {
-    STAGES, STAGE_IDS, CLOSED, ACTIVE_RELATION, ENGINE_STAGES, DIMENSIONS, DEFAULT_WEIGHTS, DEFAULT_THRESHOLDS, ROLES, FREQUENCIES, DEFAULT_BUDGET, JOB_COST, EMPTY_BRIEF, BRIEF_REQUIRED, MESSAGE_TYPES, FEEDBACK, DAYS,
+    STAGES, STAGE_IDS, CLOSED, ACTIVE_RELATION, ENGINE_STAGES, DIMENSIONS, DEFAULT_WEIGHTS, DEFAULT_THRESHOLDS, ROLES, FREQUENCIES, DEFAULT_BUDGET, JOB_COST, EMPTY_BRIEF, BRIEF_REQUIRED, MESSAGE_TYPES, CHANNELS, LANGUAGES, stageAfter, FEEDBACK, DAYS,
     safeUrl, urlKey, domainOf, traceUrl, traceEvidence, normName, orgKeys, eligibility, confidence, accessibility, opportunityScore, priority, evaluate, criteriaOf,
     briefMissing, cleanBrief, missionFromBrief, normalizeMission, missionProblems, budgetAllows, runPlan, daysSince, nextAction, reviewMessage, byPriority, weeklyBrief, kpis
   };

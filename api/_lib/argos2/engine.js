@@ -6,7 +6,7 @@ const core = require('../../../argos2/core.js');
 const db = require('./db');
 const ai = require('./ai');
 const prompts = require('./prompts');
-const { fail, uuid, text, clean, audit, pipelineRow, exclusionKey, usageRow, addUsage } = require('./service');
+const { fail, uuid, text, clean, audit, pipelineRow, exclusionKey, usageRow, addUsage, changeStage, exclusionCheck } = require('./service');
 
 const PARALLEL = 4, ATTEMPTS = 3, TIMEOUT = '30 minutes';
 const PRE_RELATION = ['descubierta', 'por_cualificar'];
@@ -253,7 +253,7 @@ async function applyStakeholders(q, job, d, consulted, m) {
     if (profile) { let k = null; try { k = exclusionKey('perfil', profile); } catch { /* no es LinkedIn */ } if (k && blocked.has(k)) continue; }
     const ok = trace === 'consultada', conf = ok ? (acc.domain && core.domainOf(src) === acc.domain && x.vigente === 'si' ? 'alta' : 'media') : 'baja';
     const [s] = await q(`insert into stakeholders (pipeline_id, account_id, name, title, role, profile_url, verified, verified_at, confidence, origin) values ($1,$2,$3,$4,$5,$6,$7,case when $7 then now() end,$8,'motor')
-      on conflict (pipeline_id, account_id, lower(name)) do update set title=case when excluded.verified then excluded.title else stakeholders.title end, role=coalesce(stakeholders.role, excluded.role), profile_url=coalesce(stakeholders.profile_url, excluded.profile_url),
+      on conflict (pipeline_id, account_id, lower(name)) do update set title=case when excluded.verified and stakeholders.origin <> 'usuario' then excluded.title else stakeholders.title end, role=coalesce(stakeholders.role, excluded.role), profile_url=coalesce(stakeholders.profile_url, excluded.profile_url),
         verified=stakeholders.verified or excluded.verified, verified_at=coalesce(excluded.verified_at, stakeholders.verified_at), confidence=case when excluded.verified then excluded.confidence else stakeholders.confidence end, updated_at=now() returning id`,
       [pid, aid, name, title, core.ROLES[x.rol] ? x.rol : 'influenciador', profile, ok, conf]);
     await q('insert into stakeholder_sources (pipeline_id, stakeholder_id, description, url, trace) values ($1,$2,$3,$4,$5)', [pid, s.id, text(x.queDiceLaFuente, 500), src, trace]);
@@ -285,20 +285,26 @@ const decide = (actor, b) => db.tx(async q => {
   if (!o) throw fail(404, 'Oportunidad no encontrada'); if (!from.includes(o.stage)) throw fail(409, 'La oportunidad ha cambiado de etapa. Recarga para verla.');
   const known = (await q('select 1 from stakeholders where pipeline_id=$1 and account_id=$2 and verified', [p.id, o.account_id])).length;
   const stage = b.decision === 'descartar' ? 'descartada' : b.decision === 'recuperar' ? 'por_cualificar' : known ? 'stakeholders' : 'cualificada', reason = b.decision === 'descartar' ? text(b.motivo, 400, 'el motivo') : null;
-  await q('update opportunities set stage=$2, close_reason=$3, rev=rev+1, updated_at=now() where id=$1', [o.id, stage, reason]);
+  await changeStage(q, actor, p, o, stage, reason);
   await audit(q, actor, p.id, 'oportunidad.' + b.decision, `${o.name}: ${{ cualificar: 'cualificada', descartar: 'descartada', recuperar: 'recuperada' }[b.decision]}`, o.id, reason ? { motivo: reason } : {});
   return { ok: true };
 });
 const getOpportunity = (pid, id) => db.tx(async q => {
   await pipelineRow(q, pid);
-  const [o] = await q(`select o.id, o.account_id, o.stage etapa, o.priority prioridad, o.score, o.confidence confianza, o.eligibility elegible, o.need_hypothesis hipotesis, o.why_now "porQueAhora", o.proposed_solution solucion, o.open_questions dudas, o.close_reason "motivoCierre", o.researched_at "investigadaEn", o.origin origen, o.discovery descubrimiento,
+  const [o] = await q(`select o.id, o.account_id, o.stage etapa, o.priority prioridad, o.score, o.confidence confianza, o.eligibility elegible, o.need_hypothesis hipotesis, o.why_now "porQueAhora", o.proposed_solution solucion, o.open_questions dudas, o.close_reason "motivoCierre", o.researched_at "investigadaEn", o.origin origen, o.discovery descubrimiento, o.next_follow_up::text seguimiento, o.estimated_value_eur::float8 valor, o.last_interaction_at "ultimaInteraccion", a.domain dominio,
     a.name nombre, a.website web, a.country pais, a.location lugar, a.sector, a.employees empleados, a.revenue_eur::float8 ventas from opportunities o join accounts a on a.pipeline_id=o.pipeline_id and a.id=o.account_id where o.pipeline_id=$1 and o.id=$2`, [pid, uuid(id)]);
   if (!o) throw fail(404, 'Oportunidad no encontrada');
   const [s] = await q('select s.items, s.coverage cobertura, v.version from opportunity_scores s left join pipeline_mission_versions v on v.id=s.mission_version_id where s.pipeline_id=$1 and s.opportunity_id=$2 order by s.created_at desc limit 1', [pid, o.id]);
   const evidencias = await q('select id, claim dato, kind tipo, dimension, url, title titulo, trace traza, published_on fecha, checked_at from evidence_sources where pipeline_id=$1 and account_id=$2 and current order by (kind=\'verificado\') desc, (kind=\'estimacion\') desc', [pid, o.account_id]);
-  const personas = await q(`select s.id, s.name nombre, s.title cargo, s.role rol, s.profile_url perfil, s.verified verificado, s.verified_at, s.confidence confianza, f.url fuente, f.description detalle from stakeholders s
+  const personas = await q(`select s.id, s.name nombre, s.title cargo, s.role rol, s.profile_url perfil, s.verified verificado, s.verified_at, s.confidence confianza, s.email, s.phone telefono, s.language idioma, s.origin origen, s.do_not_contact baja, f.url fuente, f.description detalle from stakeholders s
     left join lateral (select url, description from stakeholder_sources f where f.pipeline_id=s.pipeline_id and f.stakeholder_id=s.id order by checked_at desc limit 1) f on true where s.pipeline_id=$1 and s.account_id=$2 order by s.verified desc, s.name`, [pid, o.account_id]);
-  return { ...o, valoracion: s || null, evidencias, personas };
+  const historial = await q(`select i.id, i.kind tipo, i.direction sentido, i.body texto, i.occurred_at fecha, s.name persona from relationship_interactions i left join stakeholders s on s.id=i.stakeholder_id where i.pipeline_id=$1 and i.opportunity_id=$2 order by i.occurred_at desc, i.created_at desc limit 200`, [pid, o.id]);
+  const tareas = await q('select id, title texto, due_on::text fecha, (done_at is not null) hecha from commercial_tasks where pipeline_id=$1 and opportunity_id=$2 order by (done_at is not null), due_on nulls last, created_at limit 100', [pid, o.id]);
+  const borradores = await q("select id, stakeholder_id persona, kind tipo, language idioma, body texto, instructions indicaciones, status estado, updated_at from message_drafts where pipeline_id=$1 and opportunity_id=$2 and status in ('borrador','copiado') order by updated_at desc limit 20", [pid, o.id]);
+  const senales = await q('select title titulo, relevant relevante, not seen nueva from opportunity_signals where pipeline_id=$1 and opportunity_id=$2', [pid, o.id]);
+  const out = await exclusionCheck(q), gente = personas.map(x => ({ ...x, excluida: out(x, o.dominio) }));
+  const siguiente = core.nextAction({ ...o, tareas, senales, stakeholders: gente.filter(x => !x.excluida) });
+  return { ...o, valoracion: s || null, evidencias, personas: gente, historial, tareas, borradores, siguiente };
 });
 const runs = pid => db.tx(async q => {
   if (pid) await pipelineRow(q, pid);
@@ -309,4 +315,4 @@ const runs = pid => db.tx(async q => {
   const limites = await q(`select m.pipeline_id, v.mission->'presupuesto' presupuesto from pipeline_missions m join pipeline_mission_versions v on v.pipeline_id=m.pipeline_id and v.id=m.active_version_id ${pid ? 'where m.pipeline_id=$1' : ''}`, pid ? [pid] : []);
   return { ejecuciones: list.map(r => ({ ...r, trabajos: jobs.filter(j => j.run_id === r.id).map(({ run_id, ...j }) => j) })), uso, limites };
 });
-module.exports = { start, startOne, cancel, tick, decide, getOpportunity, runs };
+module.exports = { rescore, start, startOne, cancel, tick, decide, getOpportunity, runs };

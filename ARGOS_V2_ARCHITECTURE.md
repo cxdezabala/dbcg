@@ -1,6 +1,6 @@
 # Argos 2.0 — Auditoría, arquitectura y plan
 
-Estado: **arquitectura aprobada; fases 1 y 2 desarrolladas y probadas en local con IA simulada**, pendientes de validar en staging (apartados 8 y 9).
+Estado: **arquitectura aprobada; fases 1 a 3 desarrolladas y probadas en local con IA simulada**, pendientes de validar en staging (apartados 8 a 10).
 Rama: `feature/argos-v2`. De Argos original solo cambia una línea de delegación en `api/argos.js`.
 
 ## 1. Resumen
@@ -235,7 +235,7 @@ Aprobadas: 1, 4 y 6. Pendientes: 2, 3 y 5.
 
 Pipelines sin límite de número, asistente de tres pasos con y sin IA, misiones versionadas con aprobación, exportar e importar configuraciones, Command Center, bajas de contacto, registro de actividad e importación reversible desde v1.
 
-**Todavía no**: editar relaciones, notas y mensajes (fase 3); ejecución programada (fase 4); aprendizaje (fase 5). La interfaz lo indica en cada pantalla.
+**Todavía no**: ejecución programada (fase 4); aprendizaje (fase 5). La interfaz lo indica en cada pantalla.
 
 ### Instalación en staging
 
@@ -259,7 +259,7 @@ DATABASE_URL=postgres://localhost/argos_test npm run test:argos2
 DATABASE_URL=postgres://localhost/argos_test npm run test:argos2:e2e
 ```
 
-Las dos últimas **borran** la base indicada y solo aceptan una local cuyo nombre contenga `test`. Las del motor usan otra con el mismo nombre terminado en `b` (`argos_testb`). En ellas la IA y KV son simulados. Sin `DATABASE_URL`, las pruebas de integración se omiten.
+Las dos últimas **borran** la base indicada y solo aceptan una local cuyo nombre contenga `test`. Las del motor y las del CRM crean junto a ella sus propias bases (`argos_test_motor`, `argos_test_crm`). En ellas la IA y KV son simulados. Sin `DATABASE_URL`, las pruebas de integración se omiten.
 
 ### Deshacer
 
@@ -292,6 +292,26 @@ Código en `api/_lib/argos2/engine.js` (cola y resultados), `ai.js` (proveedor) 
 **Por comprobar en staging con la clave real**: que el modo en segundo plano devuelva las fuentes (hay un [aviso de fallo](https://github.com/openai/openai-node/issues/1676)), la calidad de lo encontrado, el tiempo y el coste.
 
 **Base de datos.** Añade la migración `002_motor`. Si la fase 1 ya estaba preparada, Argos pedirá pulsar otra vez *Preparar base de datos*; no se pierde nada.
+
+## 10. Fase 3: relaciones y contacto
+
+Código en `api/_lib/argos2/relations.js`. Añade la migración `003_relaciones`.
+
+- **CRM**: tablero con las 13 etapas (arrastrar o selector) y tabla; buscar, añadir organizaciones a mano, seguimiento y valor estimado. Perder o descartar exige un motivo.
+- **Historial**: notas, llamadas, emails, reuniones, mensajes y cambios de etapa. Las notas internas y los cambios de etapa no cuentan como contacto.
+- **Contactar**: Argos prepara el texto; la persona lo copia, lo envía fuera y lo registra. No existe ningún canal de envío en el código.
+
+| Hecho registrado | Etapa |
+|---|---|
+| Mensaje enviado, antes de cualquier contacto | En aproximación |
+| Invitación aceptada | Contacto establecido |
+| Respuesta recibida | En conversación |
+
+Nunca retrocede. Reunión, propuesta y cierre los decide siempre el usuario.
+
+**Controles de los mensajes.** Solo se preparan para personas con el cargo comprobado y que no hayan pedido la baja; lo comprueba el servidor en cada paso. La IA recibe nombre, cargo, organización, hechos verificados, los mensajes cruzados con esa persona y las indicaciones escritas; nunca las notas internas ni la documentación. Se avisa de asuntos delicados, tono publicitario, huecos sin rellenar y exceso de longitud, sin bloquear: decide el usuario.
+
+**Bajas.** «No contactar» descarta borradores, retira el seguimiento y excluye el email y el perfil en todos los pipelines. Si no consta ninguno de los dos, la baja solo es reconocible en esa organización, y Argos lo advierte.
 
 ## Fuentes
 

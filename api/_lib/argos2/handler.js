@@ -1,5 +1,5 @@
 // API de Argos 2.0. Llega aquí desde api/argos.js (?v=2) a través de /api/argos-v2.
-//   GET  ?action=status|home|pipeline|version|opportunities|opportunity|runs|accounts|audit|exclusions|export|v1-preview|v1-backup
+//   GET  ?action=status|home|pipeline|version|opportunities|opportunity|runs|tasks|accounts|audit|exclusions|export|v1-preview|v1-backup
 //   POST { action, ... }  ver ACTIONS
 // Todo exige sesión del Advisor Y figurar en ARGOS2_USERS. Sin esa lista no entra nadie.
 const { getSession } = require('../session');
@@ -7,6 +7,7 @@ const db = require('./db');
 const ai = require('./ai');
 const S = require('./service');
 const E = require('./engine');
+const R = require('./relations');
 const V1 = require('./v1-import');
 
 const allowed = () => new Set(String(process.env.ARGOS2_USERS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
@@ -19,10 +20,13 @@ const ACTIONS = {
   'mission-generate': S.generateMission, 'mission-save': S.saveMission, 'mission-approve': S.approveMission,
   'exclusion-add': S.addExclusion, 'exclusion-remove': S.removeExclusion,
   'research-start': E.start, 'research-one': E.startOne, 'research-cancel': E.cancel, 'engine-tick': () => E.tick(), 'opportunity-decide': E.decide,
+  'opportunity-create': R.createOpportunity, 'stage-move': R.moveStage, 'opportunity-update': R.updateOpportunity, 'interaction-add': R.addInteraction, 'interaction-delete': R.deleteInteraction,
+  'task-add': R.addTask, 'task-done': R.doneTask, 'task-delete': R.deleteTask, 'stakeholder-save': R.saveStakeholder, 'stakeholder-optout': R.optOut, 'stakeholder-delete': R.deleteStakeholder,
+  'draft-generate': R.generateDraft, 'draft-save': R.saveDraft, 'draft-copied': R.copiedDraft, 'draft-sent': R.sentDraft, 'draft-discard': R.discardDraft, 'reply-register': R.registerReply,
   'v1-start': V1.start, 'v1-step': V1.step, 'v1-revert': V1.revert
 };
 const READS = {
-  home: () => S.home(), pipeline: q => S.getPipeline(q.id), version: q => S.getVersion(q.id, q.versionId), opportunities: q => S.listOpportunities(q.id, q.closed === '1'), opportunity: q => E.getOpportunity(q.id, q.oppId), runs: q => E.runs(q.id), accounts: q => S.listAccounts(q.id, q),
+  home: () => S.home(), pipeline: q => S.getPipeline(q.id), version: q => S.getVersion(q.id, q.versionId), opportunities: q => S.listOpportunities(q.id, q.closed === '1'), opportunity: q => E.getOpportunity(q.id, q.oppId), runs: q => E.runs(q.id), tasks: q => R.listTasks(q.id), accounts: q => S.listAccounts(q.id, q),
   audit: q => S.auditLog(q.id), exclusions: () => S.listExclusions(), export: q => S.exportConfig(q.id), 'v1-preview': () => V1.preview(), 'v1-backup': q => V1.backup(q.part, q.offset)
 };
 

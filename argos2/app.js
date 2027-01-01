@@ -1096,68 +1096,376 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       onClick: () => setOff(offset + 50)
     }, "Siguiente"))));
   }
+  const moveTo = (ctx, pipelineId, o, stage) => {
+    if (stage === o.etapa) return;
+    let motivo;
+    if (['perdida', 'descartada'].includes(stage)) {
+      motivo = window.prompt(`¿Por qué se ${stage === 'perdida' ? 'ha perdido' : 'descarta'} «${o.nombre}»?`);
+      if (!motivo || !motivo.trim()) return;
+    }
+    return ctx.act(async () => {
+      await post('stage-move', {
+        pipelineId,
+        id: o.id,
+        stage,
+        from: o.etapa,
+        motivo
+      });
+      await ctx.bump();
+    }, 'Ahora en «' + stageLabel(pipeOf(ctx, pipelineId), stage) + '»');
+  };
+  const StagePick = ({
+    ctx,
+    p,
+    o,
+    label
+  }) => React.createElement("select", {
+    className: "in stage",
+    "aria-label": (label || 'Etapa de ') + o.nombre,
+    value: o.etapa,
+    onChange: e => moveTo(ctx, p.id, o, e.target.value)
+  }, p.stages.filter(s => s.visible || s.id === o.etapa).map(s => React.createElement("option", {
+    key: s.id,
+    value: s.id
+  }, s.label)));
   function Crm({
     ctx
   }) {
+    const [tab, setTab] = useState('k'),
+      [q, setQ] = useState(''),
+      [closed, setClosed] = useState(false),
+      [add, setAdd] = useState(false);
     if (!ctx.cur) return React.createElement(NoPipe, {
       ctx: ctx
     });
     return React.createElement(React.Fragment, null, React.createElement(Head, {
       t: "CRM relacional",
       ctx: ctx.cur,
-      d: "Por ahora es de solo lectura: mover etapas, notas y mensajes llegan en la fase 3."
+      d: "Arrastra las tarjetas o usa el selector para cambiar de etapa."
     }, React.createElement(Picker, {
       ctx: ctx
-    })), React.createElement(Board, {
+    }), React.createElement(Btn, {
+      k: "p",
+      onClick: () => setAdd(true)
+    }, "A\xF1adir organizaci\xF3n")), React.createElement("div", {
+      className: "row wrap",
+      style: {
+        marginBottom: 14
+      }
+    }, React.createElement(Btn, {
+      k: tab === 'k' ? 'p' : '',
+      "aria-pressed": tab === 'k',
+      onClick: () => setTab('k')
+    }, "Tablero"), React.createElement(Btn, {
+      k: tab === 't' ? 'p' : '',
+      "aria-pressed": tab === 't',
+      onClick: () => setTab('t')
+    }, "Tabla"), React.createElement("input", {
+      className: "in",
+      type: "search",
+      style: {
+        width: 230
+      },
+      "aria-label": "Buscar en el CRM",
+      placeholder: "Organizaci\xF3n o persona",
+      value: q,
+      onChange: e => setQ(e.target.value)
+    }), React.createElement("label", {
+      className: "row sm"
+    }, React.createElement("input", {
+      type: "checkbox",
+      checked: closed,
+      onChange: e => setClosed(e.target.checked)
+    }), "Ver cerradas")), React.createElement(Board, {
       key: ctx.cur.id,
-      ctx: ctx
+      ctx: ctx,
+      table: tab === 't',
+      q: C.normName(q),
+      closed: closed
+    }), add && React.createElement(NewOpp, {
+      ctx: ctx,
+      onClose: () => setAdd(false)
     }));
   }
+  function NewOpp({
+    ctx,
+    onClose
+  }) {
+    const [f, set] = useState({
+        name: '',
+        web: '',
+        sector: '',
+        location: ''
+      }),
+      F = (k, label, x) => React.createElement(Field, _extends({
+        label: label,
+        value: f[k],
+        onChange: v => set({
+          ...f,
+          [k]: v
+        })
+      }, x));
+    const save = async () => {
+      const r = await ctx.act(async () => {
+        const x = await post('opportunity-create', {
+          pipelineId: ctx.cur.id,
+          ...f
+        });
+        await ctx.bump();
+        return x;
+      });
+      if (r) {
+        if (r.existente) ctx.say('Ya estaba en este pipeline: te la abro');
+        onClose();
+        ctx.open(ctx.cur.id, r.id);
+      }
+    };
+    return React.createElement(Drawer, {
+      title: "A\xF1adir organizaci\xF3n",
+      onClose: onClose
+    }, React.createElement("p", {
+      className: "muted sm",
+      style: {
+        marginBottom: 14
+      }
+    }, "Se guarda solo en ", ctx.cur.name, "."), F('name', 'Organización', {
+      maxLength: 200,
+      autoFocus: true
+    }), F('web', 'Web (opcional)', {
+      placeholder: 'empresa.com'
+    }), F('sector', 'Actividad (opcional)'), F('location', 'Ubicación (opcional)'), React.createElement(Btn, {
+      k: "p",
+      disabled: !f.name.trim(),
+      onClick: save
+    }, "A\xF1adir"));
+  }
   function Board({
-    ctx
+    ctx,
+    table,
+    q,
+    closed
   }) {
     const p = ctx.cur,
-      [d, err, load] = useLoad(() => get('opportunities', {
-        id: p.id
-      }), [p.id], ctx.ver);
+      [d, err, load] = useLoad(async () => {
+        const [a, b] = await Promise.all([get('opportunities', {
+          id: p.id
+        }), closed ? get('opportunities', {
+          id: p.id,
+          closed: 1
+        }) : null]);
+        return a.oportunidades.concat(b ? b.oportunidades : []);
+      }, [p.id, closed], ctx.ver),
+      [over, setOver] = useState('');
     if (!d) return React.createElement(Loading, {
       error: err,
       retry: load
     });
+    const list = q ? d.filter(o => C.normName([o.nombre, ...o.stakeholders.map(s => s.nombre)].join(' ')).includes(q)) : d,
+      who = o => o.stakeholders.find(s => s.verificado) || o.stakeholders[0];
+    if (!d.length) return React.createElement("div", {
+      className: "card"
+    }, React.createElement(Empty, {
+      t: "Sin relaciones todav\xEDa"
+    }, "Busca oportunidades desde el pipeline o a\xF1ade una organizaci\xF3n."));
+    if (!list.length) return React.createElement("div", {
+      className: "card"
+    }, React.createElement(Empty, {
+      t: "Nada coincide con la b\xFAsqueda"
+    }));
+    if (table) return React.createElement("div", {
+      className: "card tw"
+    }, React.createElement("table", null, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", null, "Organizaci\xF3n"), React.createElement("th", null, "Etapa"), React.createElement("th", null, "Siguiente acci\xF3n"), React.createElement("th", null, "\xDAltimo contacto"), React.createElement("th", {
+      style: {
+        textAlign: 'right'
+      }
+    }, "Score"))), React.createElement("tbody", null, list.map(o => React.createElement("tr", {
+      key: o.id
+    }, React.createElement("td", null, React.createElement(Name, {
+      ctx: ctx,
+      o: o
+    }), React.createElement("div", {
+      className: "muted sm"
+    }, who(o) ? [who(o).nombre, who(o).cargo].filter(Boolean).join(', ') : 'Sin persona localizada')), React.createElement("td", null, React.createElement(StagePick, {
+      ctx: ctx,
+      p: p,
+      o: o
+    })), React.createElement("td", null, o.siguiente ? o.siguiente.accion : o.seguimiento ? React.createElement("span", {
+      className: "muted"
+    }, "Seguimiento el ", when(o.seguimiento + 'T12:00:00')) : React.createElement("span", {
+      className: "muted"
+    }, o.motivoCierre || '—')), React.createElement("td", {
+      className: "sm"
+    }, when(o.ultimaInteraccion) || '—'), React.createElement("td", null, React.createElement(Score, {
+      o: o
+    })))))));
+    const cols = p.stages.filter(s => C.CLOSED.includes(s.id) ? closed : s.visible || list.some(o => o.etapa === s.id));
+    const drop = (e, s) => {
+      e.preventDefault();
+      setOver('');
+      const o = d.find(x => x.id === e.dataTransfer.getData('text/plain'));
+      if (o) moveTo(ctx, p.id, o, s.id);
+    };
     return React.createElement("div", {
       className: "board",
       tabIndex: "0",
       role: "region",
       "aria-label": "Tablero de relaciones"
-    }, p.stages.filter(s => (s.visible || d.oportunidades.some(o => o.etapa === s.id)) && !C.CLOSED.includes(s.id)).map(s => {
-      const l = d.oportunidades.filter(o => o.etapa === s.id);
+    }, cols.map(s => {
+      const l = list.filter(o => o.etapa === s.id);
       return React.createElement("div", {
-        className: "col",
-        key: s.id
+        className: 'col' + (over === s.id ? ' over-col' : ''),
+        key: s.id,
+        "data-stage": s.id,
+        onDragOver: e => {
+          e.preventDefault();
+          if (over !== s.id) setOver(s.id);
+        },
+        onDrop: e => drop(e, s)
       }, React.createElement("h3", null, s.label, React.createElement("span", {
         className: "muted"
-      }, l.length)), l.map(o => React.createElement("div", {
+      }, l.length)), l.slice(0, 60).map(o => React.createElement("div", {
         className: "deal",
-        key: o.id
+        key: o.id,
+        draggable: true,
+        onDragStart: e => {
+          e.dataTransfer.setData('text/plain', o.id);
+          e.dataTransfer.effectAllowed = 'move';
+        },
+        onDragEnd: () => setOver('')
       }, React.createElement(Name, {
         ctx: ctx,
         o: o
       }), React.createElement("div", {
         className: "muted sm"
-      }, (o.stakeholders[0] || {}).nombre || o.sector), o.siguiente && React.createElement("div", {
+      }, (who(o) || {}).nombre || o.sector), o.siguiente && React.createElement("div", {
         className: "sm mt"
-      }, o.siguiente.accion))));
+      }, o.siguiente.accion), React.createElement(StagePick, {
+        ctx: ctx,
+        p: p,
+        o: o,
+        label: "Mover "
+      }))), l.length > 60 && React.createElement("p", {
+        className: "sm muted"
+      }, "Y ", l.length - 60, " m\xE1s. Usa la tabla o el buscador."));
     }));
   }
+  const localDay = (n = 0) => {
+    const d = new Date();
+    d.setDate(d.getDate() + n);
+    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  };
+  function TaskForm({
+    ctx,
+    pid,
+    opp
+  }) {
+    const [t, setT] = useState(''),
+      [d, setD] = useState('');
+    const add = () => ctx.act(async () => {
+      await post('task-add', {
+        pipelineId: pid,
+        id: opp,
+        title: t,
+        fecha: d
+      });
+      setT('');
+      setD('');
+      await ctx.bump();
+    }, 'Tarea añadida');
+    return React.createElement("form", {
+      className: "row wrap",
+      onSubmit: e => {
+        e.preventDefault();
+        if (t.trim()) add();
+      }
+    }, React.createElement("input", {
+      className: "in grow",
+      style: {
+        width: 'auto',
+        minWidth: 170
+      },
+      "aria-label": "Nueva tarea",
+      placeholder: "Nueva tarea",
+      maxLength: "300",
+      value: t,
+      onChange: e => setT(e.target.value)
+    }), React.createElement("input", {
+      className: "in",
+      type: "date",
+      style: {
+        width: 150
+      },
+      "aria-label": "Fecha de la tarea",
+      value: d,
+      onChange: e => setD(e.target.value)
+    }), React.createElement(Btn, {
+      disabled: !t.trim(),
+      onClick: add
+    }, "A\xF1adir tarea"));
+  }
+  const TaskItem = ({
+    ctx,
+    pid,
+    t,
+    children
+  }) => React.createElement("div", {
+    className: "item"
+  }, React.createElement("input", {
+    type: "checkbox",
+    "aria-label": 'Completar: ' + t.texto,
+    checked: !!t.hecha,
+    onChange: e => {
+      const done = e.target.checked;
+      ctx.act(async () => {
+        await post('task-done', {
+          pipelineId: pid,
+          taskId: t.id,
+          done
+        });
+        await ctx.bump();
+      }, done ? 'Tarea completada' : 'Tarea reabierta');
+    }
+  }), React.createElement("div", {
+    className: "grow"
+  }, React.createElement("span", {
+    style: t.hecha ? {
+      textDecoration: 'line-through'
+    } : undefined
+  }, t.texto), React.createElement("div", {
+    className: "muted sm"
+  }, children, t.fecha ? React.createElement("span", {
+    style: !t.hecha && t.fecha < localDay() ? {
+      color: 'var(--bad)'
+    } : undefined
+  }, when(t.fecha + 'T12:00:00')) : 'Sin fecha')), React.createElement(Btn, {
+    k: "q",
+    "aria-label": 'Borrar tarea: ' + t.texto,
+    onClick: () => ctx.act(async () => {
+      await post('task-delete', {
+        pipelineId: pid,
+        taskId: t.id
+      });
+      await ctx.bump();
+    }, 'Tarea borrada')
+  }, "Borrar"));
   function Actions({
     ctx
   }) {
-    if (!ctx.cur) return React.createElement(NoPipe, {
+    return ctx.cur ? React.createElement(ActionList, {
+      key: ctx.cur.id,
+      ctx: ctx
+    }) : React.createElement(NoPipe, {
       ctx: ctx
     });
+  }
+  function ActionList({
+    ctx
+  }) {
     const p = ctx.cur,
-      a = ctx.home.acciones.filter(o => o.pipelineId === p.id),
-      t = ctx.home.tareas.filter(x => x.pipeline_id === p.id);
+      a = ctx.home.acciones.filter(o => o.pipelineId === p.id && !o.siguiente.tareaId),
+      [d, err, load] = useLoad(() => get('tasks', {
+        id: p.id
+      }), [p.id], ctx.ver);
     return React.createElement(React.Fragment, null, React.createElement(Head, {
       t: "Acciones pendientes",
       ctx: p,
@@ -1165,18 +1473,41 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
     }, React.createElement(Picker, {
       ctx: ctx
     })), React.createElement("div", {
+      className: "grid g21"
+    }, React.createElement("section", {
       className: "card"
-    }, t.map(x => React.createElement(TaskRow, {
-      key: x.id,
-      ctx: ctx,
-      t: x
-    })), a.map(o => React.createElement(ActionRow, {
+    }, React.createElement("h2", null, "Siguiente acci\xF3n por relaci\xF3n"), React.createElement("div", {
+      className: "mt"
+    }, a.map(o => React.createElement(ActionRow, {
       key: o.id,
       ctx: ctx,
       o: o
-    })), !a.length && !t.length && React.createElement(Empty, {
+    })), !a.length && React.createElement(Empty, {
       t: "Nada pendiente en este pipeline"
-    })));
+    }))), React.createElement("section", {
+      className: "card"
+    }, React.createElement("h2", null, "Tareas"), React.createElement("div", {
+      className: "mt"
+    }, React.createElement(TaskForm, {
+      ctx: ctx,
+      pid: p.id
+    })), React.createElement("div", {
+      className: "mt"
+    }, !d ? React.createElement(Loading, {
+      error: err,
+      retry: load
+    }) : d.tareas.length ? d.tareas.map(t => React.createElement(TaskItem, {
+      key: t.id,
+      ctx: ctx,
+      pid: p.id,
+      t: t
+    }, t.opp && React.createElement(React.Fragment, null, React.createElement("button", {
+      type: "button",
+      className: "inl",
+      onClick: () => ctx.open(p.id, t.opp)
+    }, t.nombre), " \xB7 "))) : React.createElement(Empty, {
+      t: "Sin tareas"
+    })))));
   }
   const COLORS = ['#16847c', '#6573b4', '#bd8c3d', '#8a5a83', '#3f7fae', '#a8574a'];
   function ImportConfig({
@@ -1748,6 +2079,7 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
         oppId: id
       }), [pid, id], ctx.ver),
       [why, setWhy] = useState(null),
+      [tab, setTab] = useState('r'),
       p = pipeOf(ctx, pid);
     if (!o) return React.createElement(Drawer, {
       title: "Oportunidad",
@@ -1797,7 +2129,38 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       className: 'pill ' + (o.elegible === 'elegible' ? 'ok' : 'warn')
     }, o.elegible === 'elegible' ? 'Cumple los requisitos' : 'Requisitos por confirmar')), o.motivoCierre && React.createElement("div", {
       className: "note mt"
-    }, o.motivoCierre), !o.investigadaEn && React.createElement("div", {
+    }, o.motivoCierre), o.siguiente && React.createElement("div", {
+      className: "note mt"
+    }, React.createElement("b", null, "Siguiente: ", o.siguiente.accion), React.createElement("br", null), o.siguiente.motivo, o.siguiente.mensaje && tab !== 'c' && React.createElement(React.Fragment, null, " ", React.createElement(Btn, {
+      k: "q",
+      onClick: () => setTab('c')
+    }, "Preparar mensaje"))), React.createElement("div", {
+      className: "tabs",
+      role: "tablist"
+    }, [['r', 'Resumen'], ['c', 'Contactar'], ['h', 'Historial y tareas']].map(([k, l]) => React.createElement("button", {
+      type: "button",
+      role: "tab",
+      key: k,
+      "aria-selected": tab === k,
+      className: tab === k ? 'on' : '',
+      onClick: () => setTab(k)
+    }, l))), tab === 'c' && React.createElement(Contact, {
+      ctx: ctx,
+      pid: pid,
+      o: o
+    }), tab === 'h' && React.createElement(History, {
+      ctx: ctx,
+      pid: pid,
+      o: o
+    }), tab === 'r' && React.createElement(React.Fragment, null, React.createElement("div", {
+      className: "row wrap mt"
+    }, React.createElement("span", {
+      className: "sm muted"
+    }, "Etapa"), React.createElement(StagePick, {
+      ctx: ctx,
+      p: p,
+      o: o
+    })), !o.investigadaEn && React.createElement("div", {
       className: "note mt"
     }, o.descubrimiento ? React.createElement(React.Fragment, null, React.createElement("b", null, "Se\xF1al inicial, sin contrastar:"), " ", o.descubrimiento.senal.hecho, " ", React.createElement(Link, {
       u: o.descubrimiento.senal.url
@@ -1886,28 +2249,7 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       cumple: 'No incurre',
       no_cumple: 'Incurre',
       por_confirmar: 'Por confirmar'
-    }[i.estado] : CRIT[i.estado][0])))), React.createElement("div", {
-      className: "mt2"
-    }, React.createElement("h3", null, "Personas clave"), o.personas.length ? o.personas.map(s => React.createElement("div", {
-      className: "item",
-      key: s.id
-    }, React.createElement("div", {
-      className: "grow"
-    }, React.createElement("b", null, s.nombre), React.createElement("span", {
-      className: "muted"
-    }, [s.cargo, C.ROLES[s.rol]].filter(Boolean).join(' · ')), React.createElement("div", {
-      className: "sm row wrap"
-    }, s.perfil && React.createElement(Link, {
-      u: s.perfil
-    }, "Perfil"), s.fuente && React.createElement(Link, {
-      u: s.fuente
-    }, "Fuente: ", C.domainOf(s.fuente)), s.verified_at && React.createElement("span", {
-      className: "muted"
-    }, "Contrastado el ", when(s.verified_at)))), React.createElement("span", {
-      className: 'pill ' + (s.verificado ? 'ok' : 'warn')
-    }, s.verificado ? 'Cargo verificado' : 'Por verificar'))) : React.createElement("p", {
-      className: "muted sm"
-    }, "Sin decisores localizados.")), o.evidencias.length > 0 && React.createElement("div", {
+    }[i.estado] : CRIT[i.estado][0])))), o.evidencias.length > 0 && React.createElement("div", {
       className: "mt2"
     }, React.createElement("h3", null, "Pruebas"), o.evidencias.map(e => React.createElement("div", {
       className: "item",
@@ -1927,7 +2269,520 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       className: "muted sm mt2"
     }, [o.empleados && num(o.empleados) + ' empleados', o.ventas && (o.ventas / 1e6).toLocaleString('es-ES', {
       maximumFractionDigits: 1
-    }) + ' M€ de ventas'].filter(Boolean).join(' · ')));
+    }) + ' M€ de ventas'].filter(Boolean).join(' · '))));
+  }
+  function Contact({
+    ctx,
+    pid,
+    o
+  }) {
+    const usable = o.personas.filter(s => s.verificado && !s.excluida),
+      [who, setWho] = useState((usable[0] || {}).id || ''),
+      [edit, setEdit] = useState(null),
+      closed = C.CLOSED.includes(o.etapa),
+      person = usable.find(s => s.id === who) || usable[0];
+    const run = (action, x, ok) => ctx.act(async () => {
+      const r = await post(action, {
+        pipelineId: pid,
+        id: o.id,
+        ...x
+      });
+      await ctx.bump();
+      return r;
+    }, ok);
+    return React.createElement(React.Fragment, null, edit ? React.createElement(PersonForm, {
+      s: edit,
+      run: run,
+      onClose: () => setEdit(null)
+    }) : React.createElement("div", {
+      className: "mt2"
+    }, React.createElement("div", {
+      className: "row"
+    }, React.createElement("h3", {
+      className: "grow"
+    }, "Personas clave"), React.createElement(Btn, {
+      onClick: () => setEdit({})
+    }, "A\xF1adir persona")), o.personas.length ? o.personas.map(s => React.createElement("div", {
+      className: "item",
+      key: s.id,
+      style: {
+        alignItems: 'flex-start'
+      }
+    }, React.createElement("div", {
+      className: "grow"
+    }, React.createElement("b", null, s.nombre), React.createElement("span", {
+      className: "muted"
+    }, [s.cargo, C.ROLES[s.rol]].filter(Boolean).join(' · ')), React.createElement("div", {
+      className: "sm row wrap"
+    }, s.perfil && React.createElement(Link, {
+      u: s.perfil
+    }, "Perfil"), s.fuente && React.createElement(Link, {
+      u: s.fuente
+    }, "Fuente: ", C.domainOf(s.fuente)), s.email && React.createElement("span", null, s.email), s.telefono && React.createElement("span", null, s.telefono), s.verified_at && React.createElement("span", {
+      className: "muted"
+    }, "Comprobado el ", when(s.verified_at))), React.createElement("div", {
+      className: "row wrap"
+    }, React.createElement(Btn, {
+      k: "q",
+      "aria-label": 'Editar a ' + s.nombre,
+      onClick: () => setEdit(s)
+    }, "Editar"), s.excluida ? React.createElement(Btn, {
+      k: "q",
+      onClick: () => window.confirm(`¿Volver a permitir el contacto con ${s.nombre}? Hazlo solo si te lo ha pedido.`) && run('stakeholder-optout', {
+        stakeholderId: s.id,
+        deshacer: true
+      }).then(r => r && ctx.say(r.sigue ? 'Sigue excluida por otra baja: revísala en Motor y gobernanza' : 'Vuelve a ser contactable'))
+    }, "Permitir contacto") : React.createElement(Btn, {
+      k: "q",
+      onClick: () => window.confirm(`¿Marcar a ${s.nombre} como «no contactar» en todos los pipelines? Se descartan sus borradores y el seguimiento previsto.`) && run('stakeholder-optout', {
+        stakeholderId: s.id
+      }).then(r => r && ctx.say(r.global ? 'No se le volverá a proponer contacto' : 'Marcada aquí. Sin email ni perfil no se puede reconocer en otros pipelines'))
+    }, "No contactar"))), React.createElement("span", {
+      className: 'pill ' + (s.excluida ? 'bad' : s.verificado ? 'ok' : 'warn')
+    }, s.excluida ? 'No contactar' : s.verificado ? 'Cargo verificado' : 'Por verificar'))) : React.createElement("p", {
+      className: "muted sm mt"
+    }, "Sin personas localizadas. A\xF1ade una o usa \xABBuscar decisores\xBB en el resumen.")), closed ? React.createElement("div", {
+      className: "note mt2"
+    }, "La oportunidad est\xE1 cerrada. Cambia su etapa para volver a contactar.") : !person ? o.personas.some(s => !s.excluida) && React.createElement("div", {
+      className: "note mt2"
+    }, "Para preparar un mensaje, comprueba antes el cargo de la persona: pulsa \xABEditar\xBB y conf\xEDrmalo.") : React.createElement("div", {
+      className: "mt2"
+    }, React.createElement("h3", null, "Mensaje"), React.createElement("div", {
+      className: "mt"
+    }, React.createElement(Field, {
+      label: "Para",
+      options: usable.map(s => [s.id, [s.nombre, s.cargo].filter(Boolean).join(', ')]),
+      value: person.id,
+      onChange: setWho
+    })), React.createElement(Composer, {
+      key: person.id,
+      ctx: ctx,
+      o: o,
+      person: person,
+      run: run
+    })));
+  }
+  function PersonForm({
+    s,
+    run,
+    onClose
+  }) {
+    const [f, set] = useState({
+      nombre: s.nombre || '',
+      cargo: s.cargo || '',
+      rol: s.rol || '',
+      perfil: s.perfil || '',
+      email: s.email || '',
+      telefono: s.telefono || '',
+      idioma: s.idioma || '',
+      verificado: !!s.verificado
+    });
+    const F = (k, label, x) => React.createElement(Field, _extends({
+      label: label,
+      value: f[k],
+      onChange: v => set({
+        ...f,
+        [k]: v,
+        ...(['nombre', 'cargo'].includes(k) ? {
+          verificado: false
+        } : {})
+      })
+    }, x));
+    return React.createElement("div", {
+      className: "card mt2"
+    }, React.createElement("h3", {
+      style: {
+        marginBottom: 12
+      }
+    }, s.id ? 'Editar persona' : 'Añadir persona'), React.createElement("div", {
+      className: "grid g2"
+    }, F('nombre', 'Nombre y apellidos', {
+      maxLength: 160
+    }), F('cargo', 'Cargo', {
+      maxLength: 200
+    }), F('rol', 'Papel en la decisión', {
+      options: [['', 'Sin definir'], ...Object.entries(C.ROLES)]
+    }), F('idioma', 'Idioma', {
+      options: [['', 'Sin definir'], ...Object.entries(C.LANGUAGES)]
+    }), F('perfil', 'Perfil profesional', {
+      placeholder: 'linkedin.com/in/…'
+    }), F('email', 'Email', {
+      type: 'email'
+    }), F('telefono', 'Teléfono')), React.createElement("label", {
+      className: "row sm"
+    }, React.createElement("input", {
+      type: "checkbox",
+      checked: f.verificado,
+      onChange: e => set({
+        ...f,
+        verificado: e.target.checked
+      })
+    }), "He comprobado que esta persona ocupa hoy ese cargo"), React.createElement("div", {
+      className: "row wrap mt2"
+    }, React.createElement(Btn, {
+      k: "p",
+      disabled: !f.nombre.trim(),
+      onClick: async () => {
+        if (await run('stakeholder-save', {
+          ...f,
+          stakeholderId: s.id
+        }, 'Persona guardada')) onClose();
+      }
+    }, "Guardar"), React.createElement(Btn, {
+      onClick: onClose
+    }, "Cancelar"), s.id && React.createElement(Btn, {
+      k: "d",
+      onClick: async () => {
+        if (window.confirm(`¿Borrar los datos de ${s.nombre}? Si ha pedido no ser contactada, usa «No contactar» para que no se vuelva a proponer.`) && (await run('stakeholder-delete', {
+          stakeholderId: s.id
+        }, 'Datos borrados'))) onClose();
+      }
+    }, "Borrar")));
+  }
+  function Composer({
+    ctx,
+    o,
+    person,
+    run
+  }) {
+    const saved = o.borradores.find(b => b.persona === person.id),
+      [tipo, setTipo] = useState(saved ? saved.tipo : o.siguiente && o.siguiente.mensaje || 'invitacion'),
+      [lang, setLang] = useState(saved && saved.idioma || person.idioma || 'es'),
+      [extra, setExtra] = useState(''),
+      [d, setD] = useState(saved ? {
+        id: saved.id,
+        texto: saved.texto
+      } : null),
+      [canal, setCanal] = useState('linkedin'),
+      [dias, setDias] = useState('7'),
+      [reply, setReply] = useState(null);
+    const max = C.MESSAGE_TYPES[tipo].max,
+      warn = d ? C.reviewMessage(tipo, d.texto) : [],
+      p = {
+        stakeholderId: person.id
+      };
+    const gen = async () => {
+      const r = await run('draft-generate', {
+        ...p,
+        tipo,
+        idioma: lang,
+        indicaciones: extra,
+        anterior: d ? d.texto : ''
+      });
+      if (r) setD(r);
+    };
+    const save = async ok => {
+      const r = await run('draft-save', {
+        ...p,
+        draftId: d.id,
+        tipo,
+        idioma: lang,
+        texto: d.texto
+      }, ok);
+      if (r) setD(x => ({
+        ...x,
+        id: r.id
+      }));
+      return r;
+    };
+    const copy = async () => {
+      const r = await save();
+      if (!r) return;
+      try {
+        await navigator.clipboard.writeText(d.texto);
+      } catch {
+        ctx.say('El navegador no permite copiar: selecciona el texto y cópialo', true);
+        return;
+      }
+      await run('draft-copied', {
+        draftId: r.id
+      }, 'Copiado. Cuando lo envíes, regístralo aquí');
+    };
+    const sent = async () => {
+      const r = await save();
+      if (r && (await run('draft-sent', {
+        draftId: r.id,
+        canal,
+        seguimientoDias: dias
+      }, 'Envío registrado'))) {
+        setD(null);
+        setExtra('');
+      }
+    };
+    const answered = async tipoR => {
+      if (await run('reply-register', {
+        ...p,
+        tipo: tipoR,
+        texto: reply || '',
+        canal
+      }, tipoR === 'conexion' ? 'Invitación aceptada' : 'Respuesta registrada')) setReply(null);
+    };
+    return React.createElement(React.Fragment, null, React.createElement("div", {
+      className: "grid g2"
+    }, React.createElement(Field, {
+      label: "Tipo",
+      options: Object.entries(C.MESSAGE_TYPES).map(([k, x]) => [k, x.label]),
+      value: tipo,
+      onChange: v => {
+        setTipo(v);
+        setD(null);
+      }
+    }), React.createElement(Field, {
+      label: "Idioma",
+      options: Object.entries(C.LANGUAGES),
+      value: lang,
+      onChange: setLang
+    })), React.createElement(Field, {
+      label: "Qu\xE9 quieres transmitir (opcional)",
+      area: true,
+      value: extra,
+      onChange: setExtra,
+      maxLength: "600",
+      placeholder: "Ej. menciona que nos vimos en la feria de Bilbao"
+    }), React.createElement("div", {
+      className: "row wrap"
+    }, React.createElement(Btn, {
+      k: d ? '' : 'p',
+      disabled: !ctx.status.ia,
+      onClick: gen
+    }, d ? 'Proponer otra versión' : 'Preparar con IA'), !d && React.createElement(Btn, {
+      onClick: () => setD({
+        texto: ''
+      })
+    }, "Escribirlo yo")), d && React.createElement("div", {
+      className: "mt2"
+    }, React.createElement(Field, {
+      label: "Tu mensaje",
+      area: true,
+      rows: "7",
+      value: d.texto,
+      onChange: v => setD({
+        ...d,
+        texto: v
+      }),
+      hint: `${d.texto.length} de ${max} caracteres. Revísalo antes de enviarlo.`
+    }), warn.length > 0 && React.createElement("div", {
+      className: "note warn"
+    }, React.createElement("ul", null, warn.map(w => React.createElement("li", {
+      key: w
+    }, w)))), React.createElement("div", {
+      className: "row wrap"
+    }, React.createElement(Btn, {
+      k: "p",
+      disabled: !d.texto.trim(),
+      onClick: copy
+    }, "Copiar"), person.perfil && React.createElement("a", {
+      className: "btn",
+      href: C.safeUrl(person.perfil),
+      target: "_blank",
+      rel: "noopener noreferrer"
+    }, "Abrir perfil"), React.createElement(Btn, {
+      disabled: !d.texto.trim(),
+      onClick: () => save('Borrador guardado')
+    }, "Guardar borrador"), React.createElement(Btn, {
+      k: "q",
+      onClick: async () => {
+        if (!d.id || (await run('draft-discard', {
+          draftId: d.id
+        }, 'Borrador descartado'))) setD(null);
+      }
+    }, "Descartar borrador")), React.createElement("div", {
+      className: "card mt2"
+    }, React.createElement("h3", null, "\xBFYa lo has enviado?"), React.createElement("p", {
+      className: "muted sm",
+      style: {
+        margin: '4px 0 12px'
+      }
+    }, "Argos no env\xEDa mensajes: reg\xEDstralo para llevar el seguimiento."), React.createElement("div", {
+      className: "grid g2"
+    }, React.createElement(Field, {
+      label: "Por d\xF3nde",
+      options: [['linkedin', 'LinkedIn'], ['email', 'Email']],
+      value: canal,
+      onChange: setCanal
+    }), React.createElement(Field, {
+      label: "Recordarme",
+      options: [['3', 'En 3 días'], ['7', 'En una semana'], ['14', 'En dos semanas'], ['30', 'En un mes'], ['', 'No hace falta']],
+      value: dias,
+      onChange: setDias
+    })), React.createElement(Btn, {
+      disabled: !d.texto.trim(),
+      onClick: sent
+    }, "Registrar env\xEDo"))), React.createElement("div", {
+      className: "mt2"
+    }, React.createElement("h3", null, "\xBFTe ha respondido?"), reply == null ? React.createElement("div", {
+      className: "row wrap mt"
+    }, ['descubierta', 'por_cualificar', 'cualificada', 'stakeholders', 'aproximacion', 'nurturing'].includes(o.etapa) && React.createElement(Btn, {
+      onClick: () => answered('conexion')
+    }, "Ha aceptado la invitaci\xF3n"), React.createElement(Btn, {
+      onClick: () => setReply('')
+    }, "Registrar respuesta")) : React.createElement("div", {
+      className: "mt"
+    }, React.createElement(Field, {
+      label: "Qu\xE9 ha dicho",
+      area: true,
+      rows: "3",
+      value: reply,
+      onChange: setReply,
+      autoFocus: true,
+      hint: "Si m\xE1s adelante pides otro mensaje con IA para esta persona, se usar\xE1 como contexto."
+    }), React.createElement("div", {
+      className: "row"
+    }, React.createElement(Btn, {
+      k: "p",
+      disabled: !reply.trim(),
+      onClick: () => answered('respuesta')
+    }, "Guardar respuesta"), React.createElement(Btn, {
+      onClick: () => setReply(null)
+    }, "Cancelar")))));
+  }
+  function History({
+    ctx,
+    pid,
+    o
+  }) {
+    const [f, set] = useState({
+        kind: 'nota',
+        body: '',
+        direction: 'saliente',
+        stakeholderId: '',
+        fecha: localDay()
+      }),
+      [val, setVal] = useState(o.valor == null ? '' : String(o.valor)),
+      closed = C.CLOSED.includes(o.etapa);
+    const run = (action, x, ok) => ctx.act(async () => {
+        await post(action, {
+          pipelineId: pid,
+          id: o.id,
+          ...x
+        });
+        await ctx.bump();
+      }, ok),
+      contact = f.kind !== 'nota';
+    return React.createElement(React.Fragment, null, React.createElement("div", {
+      className: "grid g2 mt2"
+    }, React.createElement(Field, {
+      label: "Pr\xF3ximo seguimiento",
+      type: "date",
+      disabled: closed,
+      value: o.seguimiento || '',
+      onChange: v => run('opportunity-update', {
+        seguimiento: v
+      }, v ? 'Seguimiento programado' : 'Seguimiento retirado')
+    }), React.createElement(Field, {
+      label: "Valor estimado (\u20AC)",
+      type: "number",
+      min: "0",
+      hint: "Estimaci\xF3n tuya.",
+      value: val,
+      onChange: setVal,
+      onBlur: () => val !== (o.valor == null ? '' : String(o.valor)) && run('opportunity-update', {
+        valor: val
+      }, 'Valor guardado')
+    })), React.createElement("h3", null, "Tareas"), React.createElement("div", {
+      className: "mt"
+    }, React.createElement(TaskForm, {
+      ctx: ctx,
+      pid: pid,
+      opp: o.id
+    })), o.tareas.map(t => React.createElement(TaskItem, {
+      key: t.id,
+      ctx: ctx,
+      pid: pid,
+      t: t
+    })), React.createElement("h3", {
+      className: "mt2"
+    }, "Anotar"), React.createElement("div", {
+      className: "mt"
+    }, React.createElement("div", {
+      className: "row wrap",
+      style: {
+        marginBottom: 10
+      }
+    }, Object.entries(C.CHANNELS).map(([k, l]) => [k, l]).reverse().map(([k, l]) => React.createElement(Btn, {
+      key: k,
+      k: f.kind === k ? 'p' : '',
+      "aria-pressed": f.kind === k,
+      onClick: () => set({
+        ...f,
+        kind: k
+      })
+    }, l))), React.createElement(Field, {
+      label: contact ? 'Qué se ha hablado' : 'Nota interna',
+      area: true,
+      rows: "3",
+      value: f.body,
+      onChange: v => set({
+        ...f,
+        body: v
+      }),
+      maxLength: "5000"
+    }), contact && React.createElement("div", {
+      className: "grid g3"
+    }, React.createElement(Field, {
+      label: "Persona",
+      options: [['', 'Sin indicar'], ...o.personas.map(s => [s.id, s.nombre])],
+      value: f.stakeholderId,
+      onChange: v => set({
+        ...f,
+        stakeholderId: v
+      })
+    }), React.createElement(Field, {
+      label: "Qui\xE9n inici\xF3",
+      options: [['saliente', 'Nosotros'], ['entrante', 'Ellos']],
+      value: f.direction,
+      onChange: v => set({
+        ...f,
+        direction: v
+      })
+    }), React.createElement(Field, {
+      label: "Fecha",
+      type: "date",
+      max: localDay(),
+      value: f.fecha,
+      onChange: v => set({
+        ...f,
+        fecha: v
+      })
+    })), React.createElement(Btn, {
+      disabled: !f.body.trim(),
+      onClick: async () => {
+        if (await run('interaction-add', contact ? f : {
+          kind: 'nota',
+          body: f.body
+        }, 'Guardado en el historial')) set({
+          ...f,
+          body: ''
+        });
+      }
+    }, "Guardar")), React.createElement("h3", {
+      className: "mt2"
+    }, "Historial"), React.createElement("div", {
+      className: "mt"
+    }, o.historial.length ? o.historial.map(h => React.createElement("div", {
+      className: "item",
+      key: h.id,
+      style: {
+        alignItems: 'flex-start'
+      }
+    }, React.createElement("div", {
+      className: "grow"
+    }, React.createElement("span", {
+      className: "muted sm"
+    }, when(h.fecha), " \xB7 ", {
+      etapa: 'Cambio de etapa',
+      baja: 'Baja de contacto'
+    }[h.tipo] || C.CHANNELS[h.tipo] || h.tipo, h.sentido ? h.sentido === 'entrante' ? ' recibido' : ' enviado' : '', h.persona ? ' · ' + h.persona : ''), React.createElement("div", {
+      className: "pre"
+    }, h.texto)), h.tipo !== 'etapa' && React.createElement(Btn, {
+      k: "q",
+      "aria-label": "Borrar entrada",
+      onClick: () => window.confirm('¿Borrar esta entrada del historial?') && run('interaction-delete', {
+        interactionId: h.id
+      }, 'Entrada borrada')
+    }, "Borrar"))) : React.createElement("p", {
+      className: "muted sm"
+    }, "Todav\xEDa no hay nada anotado.")));
   }
   const V1_PARTS = ['empresas', 'secuencias', 'candidatas', 'ajustes', 'bajas', 'registro', 'motor'];
   function V1Import({

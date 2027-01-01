@@ -63,6 +63,24 @@ const COUNTS = `select o.pipeline_id, count(*)::int total, count(*) filter (wher
   count(*) filter (where stage = any($1))::int relaciones, count(*) filter (where stage='reunion')::int reuniones from opportunities o group by 1`;
 const NO_COUNTS = { total: 0, por_cualificar: 0, nuevas: 0, prioritarias: 0, relaciones: 0, reuniones: 0 };
 
+// --- Etapas y bajas (compartido por motor y CRM) ----------------------------------
+// Único punto por el que cambia una etapa por decisión tuya o por un hecho registrado: deja historial.
+async function changeStage(q, actor, pipe, o, stage, reason) {
+  if (o.stage === stage) return false; const label = id => (pipe.stages.find(s => s.id === id) || { label: id }).label, closed = core.CLOSED.includes(stage);
+  if (!closed && core.CLOSED.includes(o.stage) && (await q("select 1 from opportunities where pipeline_id=$1 and account_id=$2 and id<>$3 and stage not in ('ganada','perdida','descartada')", [pipe.id, o.account_id, o.id])).length) throw fail(409, 'Esta organización ya tiene otra oportunidad abierta');
+  await q('update opportunities set stage=$2, close_reason=$3, next_follow_up=case when $4 then null else next_follow_up end, rev=rev+1, updated_at=now() where id=$1', [o.id, stage, closed ? reason || null : null, closed]);
+  await q("insert into relationship_interactions (pipeline_id, opportunity_id, kind, body, created_by) values ($1,$2,'etapa',$3,$4)", [pipe.id, o.id, `${label(o.stage)} → ${label(stage)}${closed && reason ? '. ' + reason : ''}`, actor]);
+  return true;
+}
+// ¿Ha pedido esta persona (o su organización) no ser contactada? Vale para todos los pipelines.
+async function exclusionCheck(q) {
+  const set = new Set((await q('select kind, value_key from contact_exclusions')).map(e => e.kind + ':' + e.value_key.toLowerCase()));
+  return (p, domain) => {
+    const mail = String(p.email || '').trim().toLowerCase(); let k = ''; try { k = p.perfil ? exclusionKey('perfil', p.perfil).toLowerCase() : ''; } catch { /* no es LinkedIn */ }
+    return !!(p.baja || (mail && (set.has('email:' + mail) || set.has('dominio:' + mail.split('@')[1]))) || (k && set.has('perfil:' + k)) || (domain && set.has('dominio:' + domain)));
+  };
+}
+
 // --- Lecturas -------------------------------------------------------------------
 async function openOpportunities(q, pid, closed) {
   const which = `o.stage ${closed ? '' : 'not '}in ('ganada','perdida','descartada')`;
@@ -70,13 +88,13 @@ async function openOpportunities(q, pid, closed) {
   const rows = await q(`select o.id, o.pipeline_id, o.stage, o.priority, o.score, o.confidence, o.eligibility, o.why_now, o.need_hypothesis, o.next_follow_up::text, o.last_interaction_at, o.researched_at, o.created_at, o.updated_at, o.origin, o.close_reason, o.discovery, a.name, a.sector, a.location
     from opportunities o join accounts a on a.pipeline_id=o.pipeline_id and a.id=o.account_id where ${which} ${cond} order by o.score desc nulls last, o.updated_at desc limit 2000`, args);
   const group = (list, key) => { const m = {}; list.forEach(x => { (m[x[key]] = m[x[key]] || []).push(x); }); return m; };
-  const [st, ta, si] = [
-    group(await q(`select o.id opp, s.name nombre, s.title cargo, s.role rol, s.verified verificado from stakeholders s join opportunities o on o.pipeline_id=s.pipeline_id and o.account_id=s.account_id where ${which} ${cond}`, args), 'opp'),
+  const out = await exclusionCheck(q), [st, ta, si] = [
+    group(await q(`select o.id opp, s.name nombre, s.title cargo, s.role rol, s.verified verificado, s.email, s.profile_url perfil, s.do_not_contact baja, (select domain from accounts a where a.id=s.account_id) dominio from stakeholders s join opportunities o on o.pipeline_id=s.pipeline_id and o.account_id=s.account_id where ${which} ${cond}`, args), 'opp'),
     group(await q(`select opportunity_id opp, id, title texto, due_on::text fecha, false hecha from commercial_tasks o where done_at is null and opportunity_id is not null ${cond}`, args), 'opp'),
     group(await q(`select opportunity_id opp, title titulo, relevant relevante, not seen nueva from opportunity_signals o where relevant ${cond}`, args), 'opp')
   ];
   return rows.map(r => {
-    const o = { id: r.id, pipelineId: r.pipeline_id, nombre: r.name, sector: r.sector, lugar: r.location, etapa: r.stage, prioridad: r.priority, score: r.score, confianza: r.confidence, elegible: r.eligibility, porQueAhora: r.why_now, hipotesis: r.need_hypothesis, seguimiento: r.next_follow_up, ultimaInteraccion: r.last_interaction_at, investigadaEn: r.researched_at, creada: r.created_at, origen: r.origin, motivoCierre: r.close_reason, senalInicial: r.researched_at ? null : ((r.discovery || {}).senal || {}).hecho || null, stakeholders: st[r.id] || [], tareas: ta[r.id] || [], senales: si[r.id] || [] };
+    const o = { id: r.id, pipelineId: r.pipeline_id, nombre: r.name, sector: r.sector, lugar: r.location, etapa: r.stage, prioridad: r.priority, score: r.score, confianza: r.confidence, elegible: r.eligibility, porQueAhora: r.why_now, hipotesis: r.need_hypothesis, seguimiento: r.next_follow_up, ultimaInteraccion: r.last_interaction_at, investigadaEn: r.researched_at, creada: r.created_at, origen: r.origin, motivoCierre: r.close_reason, senalInicial: r.researched_at ? null : ((r.discovery || {}).senal || {}).hecho || null, stakeholders: (st[r.id] || []).filter(s => !out(s, s.dominio)).map(({ email, perfil, baja, dominio, opp, ...s }) => s), tareas: ta[r.id] || [], senales: si[r.id] || [] };
     return { ...o, siguiente: core.nextAction(o) };
   });
 }
@@ -158,7 +176,7 @@ const approveMission = (actor, b) => db.tx(async q => {
   return { ok: true, version: v.version };
 });
 
-async function runAssistant(actor, pid, kind, input, file) {
+async function runAssistant(actor, pid, kind, input, file, meter = 'asistente') {
   if (!ai.configured()) throw fail(503, 'La ayuda de IA no está conectada (falta OPENAI_API_KEY en Vercel)');
   await db.tx(async q => {
     await pipelineRow(q, pid);
@@ -169,7 +187,7 @@ async function runAssistant(actor, pid, kind, input, file) {
   const p = prompts[kind]; let r;
   try { r = await ai.structured({ ...p.build(input), schema: p.schema, effort: p.effort, file }); }
   catch (e) { console.error('[argos2] ia', kind, e.status || '', e.message); throw fail(502, ai.explain(e)); }
-  await db.tx(q => addUsage(q, pid, 'asistente', 0, r.usage));
+  await db.tx(q => addUsage(q, pid, meter, 0, r.usage));
   if (r.error) throw fail(502, r.error);
   return { data: r.data, model: r.model, promptVersion: p.version };
 }
@@ -236,4 +254,4 @@ const addExclusion = (actor, b) => db.tx(async q => {
 });
 const removeExclusion = (actor, b) => db.tx(async q => { await q('delete from contact_exclusions where id=$1', [uuid(b.id)]); await audit(q, actor, null, 'exclusion.quitar', 'Baja de contacto retirada'); return { ok: true }; });
 
-module.exports = { usageRow, addUsage, fail, uuid, text, clean, audit, pipelineRow, exclusionKey, createPipeline, updatePipeline, home, getPipeline, getVersion, listOpportunities, listAccounts, saveBrief, saveMission, approveMission, suggest, generateMission, readDocument, exportConfig, importConfig, duplicate, auditLog, listExclusions, addExclusion, removeExclusion };
+module.exports = { changeStage, exclusionCheck, runAssistant, usageRow, addUsage, fail, uuid, text, clean, audit, pipelineRow, exclusionKey, createPipeline, updatePipeline, home, getPipeline, getVersion, listOpportunities, listAccounts, saveBrief, saveMission, approveMission, suggest, generateMission, readDocument, exportConfig, importConfig, duplicate, auditLog, listExclusions, addExclusion, removeExclusion };

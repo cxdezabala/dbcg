@@ -4,10 +4,8 @@ import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-// Base propia (sufijo «b») para poder ejecutarse a la vez que api.test.mjs.
-const url = (process.env.DATABASE_URL || '').replace(/(test\w*)$/, '$1b');
-const skip = /@?(localhost|127\.0\.0\.1)[:/]/.test(url) && /testb$/.test(url) ? false : 'Necesita dos bases locales de prueba: «…test» y «…testb»';
-if (!skip) process.env.DATABASE_URL = url;
+// Base propia, creada a partir de DATABASE_URL, para poder ejecutarse a la vez que el resto.
+const { skip, create } = require('./own-db.js')('_motor');
 const db = require('../../api/_lib/argos2/db.js'), ai = require('../../api/_lib/argos2/ai.js'), S = require('../../api/_lib/argos2/service.js'), E = require('../../api/_lib/argos2/engine.js'), prompts = require('../../api/_lib/argos2/prompts.js'), core = require('../core.js');
 const q = (sql, p) => db.tx(x => x(sql, p)), me = 'yo@prueba.es';
 const err = (status, message = 'x') => Object.assign(new Error(message), { status });
@@ -41,10 +39,10 @@ const start = (pid, key = 'k' + ++n) => E.start(me, { pipelineId: pid, key });
 const soon = () => q("update research_jobs set locked_until = case when provider_ref is not null then null else locked_until end, run_after = now() where status in ('lanzado','reintento','pendiente')");
 async function drain(pid, max = 25) { for (let i = 0; i < max; i++) { await soon(); await E.tick(); const r = (await E.runs(pid)).ejecuciones[0]; if (r.status !== 'en_curso') return r; } throw new Error('no termina'); }
 
-before(async () => { if (skip) return; await db.migrate().catch(() => {}); while (await db.rollback().catch(() => null)); await db.migrate(); ai.use(provider); });
+before(async () => { if (skip) return; await create(); await db.migrate().catch(() => {}); while (await db.rollback().catch(() => null)); await db.migrate(); ai.use(provider); });
 after(() => db.close());
 
-test('las migraciones se deshacen y se rehacen', { skip }, async () => { assert.equal(await db.rollback(), '002_motor'); assert.deepEqual(await db.migrate(), ['002_motor']); });
+test('las migraciones se deshacen y se rehacen', { skip }, async () => { const all = []; for (let id; (id = await db.rollback());) all.unshift(id); assert.deepEqual(all, ['001_inicial', '002_motor', '003_relaciones']); assert.deepEqual(await db.migrate(), all); });
 
 test('recorrido completo: descubre, investiga, puntúa y localiza decisores', { skip }, async () => {
   const pid = await pipe(), r = (await start(pid), await drain(pid));
