@@ -65,7 +65,10 @@ function Login({ status, reload }) {
       {err && <div className="note bad" role="alert">{err}</div>}<button className="btn p" style={{ width: '100%' }} disabled={busy}>{busy && <span className="spin" />}Entrar</button></form>}</div></div>;
 }
 function Setup({ status, reload, act }) {
-  return <div className="gate"><div className="card"><Mark /><h1 style={{ marginTop: 14 }}>Preparar Argos 2.0</h1>{!status.base ? <p className="muted">Falta conectar la base de datos. En Vercel: Storage → Create Database → Neon, conéctala a este proyecto y vuelve a desplegar.</p> : <>
+  return <div className="gate"><div className="card"><Mark /><h1 style={{ marginTop: 14 }}>Preparar Argos 2.0</h1>{!status.base ? <><p className="muted">Has entrado bien. Falta la base de datos: este despliegue no encuentra ninguna conexión a Neon.</p>
+    <ol className="sm"><li>En Vercel, abre <b>Storage</b> y comprueba que existe una base Neon.</li><li>Ábrela y comprueba que está conectada a este proyecto en el entorno <b>{status.entorno === 'production' ? 'Production' : 'Preview'}</b>.</li><li>Si la conectaste hace poco, vuelve a desplegar: Deployments → ⋯ → Redeploy.</li></ol>
+    <div className="item"><div className="grow">Base de datos</div><span className="pill warn">No encontrada</span></div><div className="item"><div className="grow">Clave de OpenAI</div><span className={'pill ' + (status.ia ? 'ok' : 'warn')}>{status.ia ? 'Configurada' : 'No encontrada'}</span></div><div className="item"><div className="grow">Datos de Argos original</div><span className={'pill ' + (status.v1 ? 'ok' : 'warn')}>{status.v1 ? 'Configurados' : 'No encontrados'}</span></div>
+    <div className="row mt2"><Btn k="p" onClick={reload}>Comprobar de nuevo</Btn><span className="muted sm">Entorno {status.entorno}{status.version && ' · versión ' + status.version}</span></div></> : <>
     <p className="muted" style={{ marginBottom: 16 }}>La base de datos está conectada y hay que crear sus tablas. Argos original no se ve afectado.</p><Btn k="p" onClick={() => act(async () => { await post('db-migrate'); await reload(); })}>Preparar base de datos</Btn></>}</div></div>;
 }
 

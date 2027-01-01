@@ -402,9 +402,36 @@ function _extends() { _extends = Object.assign ? Object.assign.bind() : function
       style: {
         marginTop: 14
       }
-    }, "Preparar Argos 2.0"), !status.base ? React.createElement("p", {
+    }, "Preparar Argos 2.0"), !status.base ? React.createElement(React.Fragment, null, React.createElement("p", {
       className: "muted"
-    }, "Falta conectar la base de datos. En Vercel: Storage \u2192 Create Database \u2192 Neon, con\xE9ctala a este proyecto y vuelve a desplegar.") : React.createElement(React.Fragment, null, React.createElement("p", {
+    }, "Has entrado bien. Falta la base de datos: este despliegue no encuentra ninguna conexi\xF3n a Neon."), React.createElement("ol", {
+      className: "sm"
+    }, React.createElement("li", null, "En Vercel, abre ", React.createElement("b", null, "Storage"), " y comprueba que existe una base Neon."), React.createElement("li", null, "\xC1brela y comprueba que est\xE1 conectada a este proyecto en el entorno ", React.createElement("b", null, status.entorno === 'production' ? 'Production' : 'Preview'), "."), React.createElement("li", null, "Si la conectaste hace poco, vuelve a desplegar: Deployments \u2192 \u22EF \u2192 Redeploy.")), React.createElement("div", {
+      className: "item"
+    }, React.createElement("div", {
+      className: "grow"
+    }, "Base de datos"), React.createElement("span", {
+      className: "pill warn"
+    }, "No encontrada")), React.createElement("div", {
+      className: "item"
+    }, React.createElement("div", {
+      className: "grow"
+    }, "Clave de OpenAI"), React.createElement("span", {
+      className: 'pill ' + (status.ia ? 'ok' : 'warn')
+    }, status.ia ? 'Configurada' : 'No encontrada')), React.createElement("div", {
+      className: "item"
+    }, React.createElement("div", {
+      className: "grow"
+    }, "Datos de Argos original"), React.createElement("span", {
+      className: 'pill ' + (status.v1 ? 'ok' : 'warn')
+    }, status.v1 ? 'Configurados' : 'No encontrados')), React.createElement("div", {
+      className: "row mt2"
+    }, React.createElement(Btn, {
+      k: "p",
+      onClick: reload
+    }, "Comprobar de nuevo"), React.createElement("span", {
+      className: "muted sm"
+    }, "Entorno ", status.entorno, status.version && ' · versión ' + status.version))) : React.createElement(React.Fragment, null, React.createElement("p", {
       className: "muted",
       style: {
         marginBottom: 16

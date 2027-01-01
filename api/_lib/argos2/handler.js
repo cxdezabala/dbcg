@@ -44,7 +44,7 @@ module.exports = async function handler(req, res) {
     if (req.method === 'GET' && query.action === 'status') {
       if (!ok) return send(200, { authed: false, forbidden: !!s });
       const base = db.configured();
-      return send(200, { authed: true, email: s.email, ia: ai.configured(), base, pendientes: base ? await db.pending() : [], v1: !!process.env.KV_REST_API_URL });
+      return send(200, { authed: true, email: s.email, ia: ai.configured(), base, pendientes: base ? await db.pending() : [], v1: !!process.env.KV_REST_API_URL, entorno: process.env.VERCEL_ENV || 'local', version: (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7) });
     }
     if (!s) return send(401, { error: 'No autenticado' });
     if (!ok) return send(403, { error: 'Tu usuario no tiene acceso a Argos 2.0' });

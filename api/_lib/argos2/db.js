@@ -3,7 +3,13 @@
 const MIGRATIONS = require('./migrations');
 const SCHEMA = 'argos2';
 
-const url = () => process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+// Al conectar Neon, Vercel puede anteponer un prefijo (STORAGE_DATABASE_URL…). Se acepta
+// si solo hay una base posible; con varias distintas no se adivina: hay que definir DATABASE_URL.
+function url(env = process.env) {
+  if (env.DATABASE_URL || env.POSTGRES_URL) return env.DATABASE_URL || env.POSTGRES_URL;
+  for (const end of [/_DATABASE_URL$/, /_POSTGRES_URL$/]) { const found = new Set(Object.keys(env).filter(k => end.test(k) && /^postgres(ql)?:\/\//.test(env[k] || '')).map(k => env[k])); if (found.size === 1) return [...found][0]; if (found.size) return ''; }
+  return '';
+}
 const configured = () => !!url();
 let pool;
 function getPool() {
@@ -51,4 +57,4 @@ function rollback() {
   });
 }
 const close = async () => { if (pool) { const p = pool; pool = null; await p.end(); } };
-module.exports = { configured, tx, pending, migrate, rollback, close };
+module.exports = { url, configured, tx, pending, migrate, rollback, close };
