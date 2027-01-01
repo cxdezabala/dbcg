@@ -241,7 +241,7 @@ Pipelines sin límite de número, asistente de tres pasos con y sin IA, misiones
 
 1. Vercel → *Storage* → *Create Database* → *Neon*. Conectarla al proyecto **solo para Preview**; producción tendrá la suya. Crea `DATABASE_URL`.
 2. *Settings → Environment Variables*, entorno *Preview*: comprobar que existen `TELOS_SESSION_SECRET`, `TELOS_ADVISOR_USERS`, `OPENAI_API_KEY` y, para importar de v1, las variables `KV_*`.
-3. Volver a desplegar la rama y abrir `/argos-v2` en la URL del Preview.
+3. Volver a desplegar la rama **después** de conectar Neon: una versión ya publicada no recibe las variables nuevas. Abrir `/argos-v2` en la URL del Preview (Vercel pide antes su propio inicio de sesión). Si falta algo, la pantalla de preparación indica qué conexión no se encuentra.
 4. Entrar y pulsar **Preparar base de datos**.
 5. **Importar configuración** con el archivo de los pipelines iniciales, que se entrega aparte porque el repositorio es público.
 
